@@ -1,0 +1,63 @@
+name: Build Windows ingest exe
+
+# Builds the PocketCinema ingestion GUI into a single Windows .exe with
+# PyInstaller on a Windows runner, and uploads it as an artifact.
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_ffmpeg:
+        description: "Scarica e includi ffmpeg/ffprobe nell'exe"
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    paths:
+      - "ingest/**"
+      - ".github/workflows/build-windows.yml"
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        working-directory: ingest
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Download ffmpeg (optional bundle)
+        if: ${{ github.event_name == 'push' || inputs.bundle_ffmpeg }}
+        working-directory: ingest
+        shell: pwsh
+        run: |
+          $url = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
+          Write-Host "Scarico ffmpeg da $url"
+          Invoke-WebRequest -Uri $url -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip -DestinationPath ffmpeg_tmp
+          New-Item -ItemType Directory -Force -Path ffmpeg | Out-Null
+          $bin = Get-ChildItem -Path ffmpeg_tmp -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          Copy-Item $bin.FullName ffmpeg\ffmpeg.exe
+          Copy-Item (Join-Path $bin.DirectoryName ffprobe.exe) ffmpeg\ffprobe.exe
+          Remove-Item -Recurse -Force ffmpeg_tmp, ffmpeg.zip
+          Get-ChildItem ffmpeg
+
+      - name: Build exe
+        working-directory: ingest
+        run: pyinstaller build_exe.spec
+
+      - name: Upload exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: PocketCinemaIngest-exe
+          path: ingest/dist/PocketCinemaIngest.exe
+          if-no-files-found: error
+          retention-days: 14
