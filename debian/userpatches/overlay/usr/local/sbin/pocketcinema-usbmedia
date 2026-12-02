@@ -1,0 +1,33 @@
+#!/bin/sh
+#
+# pocketcinema-usbmedia — mount the USB stick labelled MEDIA read-only at
+# /mnt/media. Debian/systemd equivalent of the Buildroot S45usbmedia script.
+#
+MOUNTPOINT=/mnt/media
+
+find_dev() {
+	DEV=$(findfs LABEL=MEDIA 2>/dev/null)
+	[ -z "$DEV" ] && DEV=$(blkid -L MEDIA 2>/dev/null)
+	if [ -z "$DEV" ]; then
+		for d in /dev/sda1 /dev/sdb1 /dev/sda /dev/sdb; do
+			[ -b "$d" ] && DEV="$d" && break
+		done
+	fi
+	echo "$DEV"
+}
+
+mkdir -p "$MOUNTPOINT"
+mountpoint -q "$MOUNTPOINT" && exit 0
+
+DEV=$(find_dev)
+if [ -n "$DEV" ]; then
+	if mount -o ro,noatime "$DEV" "$MOUNTPOINT" 2>/dev/null; then
+		echo "media: mounted $DEV on $MOUNTPOINT"
+	else
+		echo "media: failed to mount $DEV"
+	fi
+else
+	echo "media: no MEDIA stick found (insert it and reboot)"
+fi
+
+exit 0

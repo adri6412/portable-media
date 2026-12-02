@@ -1,0 +1,23 @@
+#!/bin/sh
+#
+# pocketcinema-netup — bring up wlan0 as a static AP gateway + load the firewall.
+# Debian/systemd equivalent of the Buildroot S40ap pre-hostapd setup.
+#
+WIFACE=wlan0
+
+rfkill unblock all 2>/dev/null || true
+
+# The XR819 is an SDIO module that may appear a little after boot; wait for it.
+i=0
+while [ "$i" -lt 15 ]; do
+	ip link show "$WIFACE" >/dev/null 2>&1 && break
+	i=$((i + 1))
+	sleep 1
+done
+
+ip link set "$WIFACE" up 2>/dev/null || true
+ip addr flush dev "$WIFACE" 2>/dev/null || true
+ip addr add 192.168.4.1/24 dev "$WIFACE" 2>/dev/null || true
+nft -f /etc/nftables.conf 2>/dev/null || true
+
+exit 0

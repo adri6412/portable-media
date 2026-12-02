@@ -1,0 +1,12 @@
+[Unit]
+Description=PocketCinema hostapd (WiFi access point, XR819)
+Requires=pocketcinema-netup.service
+After=pocketcinema-netup.service
+
+[Service]
+ExecStart=/usr/sbin/hostapd /etc/hostapd/hostapd.conf
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

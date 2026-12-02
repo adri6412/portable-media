@@ -1,0 +1,13 @@
+[Unit]
+Description=PocketCinema USB media mount (label MEDIA -> /mnt/media)
+After=local-fs.target
+Before=mediad.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/pocketcinema-usbmedia
+ExecStop=/bin/umount /mnt/media
+
+[Install]
+WantedBy=multi-user.target

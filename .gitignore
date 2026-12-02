@@ -17,6 +17,10 @@ __pycache__/
 /mediad/mediad
 *.exe
 
+# Debian/Armbian build: cloned framework + CI-built mediad dropped into overlay
+/armbian-build/
+/debian/userpatches/overlay/usr/bin/mediad
+
 # Editor / OS
 .DS_Store
 *.swp

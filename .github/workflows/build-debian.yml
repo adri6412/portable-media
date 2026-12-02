@@ -1,0 +1,102 @@
+name: Build PocketCinema Debian image
+
+# Builds an Orange Pi Zero SD-card image on a DEBIAN (bookworm) base using the
+# Armbian build framework, instead of Buildroot. Armbian provides the mainline
+# u-boot/kernel/DTB for the Allwinner H2+; our customize-image.sh layers the
+# PocketCinema AP + captive portal + mediad on top as systemd services.
+# Manual trigger, or on push to main touching the Debian bits.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "debian/**"
+      - "mediad/**"
+      - ".github/workflows/build-debian.yml"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Free up disk space
+        run: |
+          echo "Before:"; df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android \
+                      /opt/hostedtoolcache /usr/local/share/boost "$AGENT_TOOLSDIRECTORY" || true
+          sudo apt-get clean
+          echo "After:"; df -h /
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - name: Build mediad (static armhf)
+        run: |
+          mkdir -p debian/userpatches/overlay/usr/bin
+          cd mediad
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 \
+            go build -trimpath -ldflags "-s -w" \
+            -o "$GITHUB_WORKSPACE/debian/userpatches/overlay/usr/bin/mediad" .
+          file "$GITHUB_WORKSPACE/debian/userpatches/overlay/usr/bin/mediad"
+
+      - name: Clone Armbian build framework
+        run: |
+          git clone --depth=1 https://github.com/armbian/build.git armbian-build
+
+      - name: Inject PocketCinema userpatches
+        run: |
+          mkdir -p armbian-build/userpatches
+          cp -a debian/userpatches/. armbian-build/userpatches/
+          chmod +x armbian-build/userpatches/customize-image.sh
+          echo "---- userpatches tree ----"
+          find armbian-build/userpatches -maxdepth 4 | sort
+
+      - name: Build Debian image (Armbian, minimal)
+        working-directory: armbian-build
+        run: |
+          sudo ./compile.sh build \
+            BOARD=orangepizero \
+            BRANCH=current \
+            RELEASE=bookworm \
+            BUILD_MINIMAL=yes \
+            BUILD_DESKTOP=no \
+            KERNEL_CONFIGURE=no \
+            EXPERT=yes \
+            SHARE_LOG=no \
+            PROGRESS_DISPLAY=plain \
+            USE_CCACHE=no
+
+      - name: Show image info
+        if: always()
+        working-directory: armbian-build
+        run: |
+          ls -lh output/images/ || true
+          df -h /
+
+      - name: Upload Debian SD-card image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pocketcinema-debian-img
+          path: |
+            armbian-build/output/images/*.img
+            armbian-build/output/images/*.img.xz
+            armbian-build/output/images/*.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debian-build-logs
+          path: |
+            armbian-build/output/debug/**
+            armbian-build/output/logs/**
+          if-no-files-found: ignore
+          retention-days: 7

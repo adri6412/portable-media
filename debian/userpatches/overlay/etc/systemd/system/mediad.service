@@ -1,0 +1,13 @@
+[Unit]
+Description=PocketCinema media server + captive portal
+Wants=pocketcinema-usbmedia.service
+After=pocketcinema-netup.service pocketcinema-usbmedia.service network.target
+
+[Service]
+Environment=MEDIAD_CONFIG=/etc/mediad/mediad.conf
+ExecStart=/usr/bin/mediad
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

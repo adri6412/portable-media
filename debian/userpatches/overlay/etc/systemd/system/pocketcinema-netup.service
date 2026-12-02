@@ -1,0 +1,17 @@
+[Unit]
+Description=PocketCinema AP network bring-up (wlan0 static + firewall)
+Wants=network-pre.target
+After=network-pre.target
+Before=pocketcinema-hostapd.service pocketcinema-dnsmasq.service
+DefaultDependencies=no
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/pocketcinema-netup
+ExecStop=/usr/sbin/ip addr flush dev wlan0
+
+[Install]
+WantedBy=multi-user.target
