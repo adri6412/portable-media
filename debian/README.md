@@ -44,6 +44,9 @@ le **stesse** della build Buildroot.
 
 ## Note
 
+- **Repo Armbian saltato**: la build usa `SKIP_ARMBIAN_REPO=yes` perché
+  `apt.armbian.com` è inaffidabile da CI (502/403) e bloccava l'`apt-get update`
+  nel chroot. Non serve: tutti i pacchetti che installiamo stanno in Debian.
 - **WiFi XR819**: stesso rischio della build Buildroot (driver instabile in AP).
   L'immagine si costruisce e avvia comunque; piano B = dongle USB RTL8188EUS.
 - Immagine più grossa e più lenta al boot di quella Buildroot: è il prezzo di
