@@ -16,7 +16,7 @@ Main() {
 	apt-get update
 	apt-get install -y --no-install-recommends \
 		hostapd dnsmasq nftables iw rfkill wireless-regdb \
-		dosfstools exfatprogs util-linux
+		dosfstools exfatprogs util-linux openssh-server
 
 	echo "== PocketCinema: deploying overlay (configs, services, mediad) =="
 	# Armbian mounts userpatches/overlay at /tmp/overlay inside the chroot.
@@ -24,6 +24,7 @@ Main() {
 	cp -a /tmp/overlay/usr/. /usr/
 	chmod 0755 /usr/local/sbin/pocketcinema-netup \
 		/usr/local/sbin/pocketcinema-usbmedia \
+		/usr/local/sbin/pocketcinema-ready \
 		/usr/bin/mediad
 	mkdir -p /mnt/media
 
@@ -43,12 +44,25 @@ Main() {
 	systemctl disable NetworkManager.service 2>/dev/null || true
 	systemctl mask wpa_supplicant.service 2>/dev/null || true
 
+	echo "== PocketCinema: wired LAN service access (DHCP on eth0) + SSH =="
+	# We disabled NetworkManager (it would fight the static wlan0 AP), which
+	# also left eth0 without DHCP. systemd-networkd takes over just the wired
+	# NIC (see /etc/systemd/network/10-eth0.network) so you can SSH in to
+	# diagnose headless. wlan0 stays owned by pocketcinema-netup.
+	systemctl enable systemd-networkd.service
+	# Don't let "wait for network online" stall boot ~2 min when no LAN cable
+	# is attached (the normal case: the appliance runs on WiFi).
+	systemctl mask systemd-networkd-wait-online.service 2>/dev/null || true
+	systemctl unmask ssh.service 2>/dev/null || true
+	systemctl enable ssh.service 2>/dev/null || systemctl enable sshd.service 2>/dev/null || true
+
 	echo "== PocketCinema: enabling appliance services =="
 	systemctl enable pocketcinema-netup.service
 	systemctl enable pocketcinema-hostapd.service
 	systemctl enable pocketcinema-dnsmasq.service
 	systemctl enable pocketcinema-usbmedia.service
 	systemctl enable mediad.service
+	systemctl enable pocketcinema-ready.service
 
 	echo "== PocketCinema: headless appliance tweaks =="
 	# Skip Armbian's interactive first-login wizard; set a known root password.

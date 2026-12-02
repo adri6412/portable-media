@@ -1,0 +1,14 @@
+# Service access over the wired LAN: eth0 gets an IP by DHCP so you can SSH in
+# to diagnose when the WiFi AP (XR819) misbehaves. Only matches the wired NIC,
+# so wlan0 stays owned by pocketcinema-netup (static 192.168.4.1 AP).
+[Match]
+Name=eth0 en*
+
+[Network]
+DHCP=yes
+
+[DHCPv4]
+# Don't let the LAN rewrite the Pi's default route/DNS in a way that fights the
+# closed AP network; we only need reachability for SSH.
+UseDNS=no
+UseNTP=no

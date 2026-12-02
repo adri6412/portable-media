@@ -1,0 +1,13 @@
+[Unit]
+Description=PocketCinema ready signal (green LED heartbeat)
+# Order after the whole appliance stack so a lit heartbeat means "we got here".
+After=mediad.service pocketcinema-hostapd.service pocketcinema-usbmedia.service
+Wants=mediad.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/pocketcinema-ready
+
+[Install]
+WantedBy=multi-user.target

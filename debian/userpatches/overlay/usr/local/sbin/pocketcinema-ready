@@ -1,0 +1,31 @@
+#!/bin/sh
+# Visual "appliance is up" signal for a headless board (no screen).
+# Runs after the AP + mediad are started: puts the GREEN (power) LED on a
+# heartbeat so a glance tells you the stack reached the end of boot.
+# Kernel keeps the RED (status) LED as the plain kernel-alive heartbeat.
+#
+# LED names differ between kernels, so match defensively and no-op if absent.
+set -eu
+
+pick_led() {
+	# $1 = grep pattern (case-insensitive) over /sys/class/leds entries
+	for d in /sys/class/leds/*; do
+		[ -d "$d" ] || continue
+		name=$(basename "$d")
+		if echo "$name" | grep -qiE "$1"; then
+			echo "$d"
+			return 0
+		fi
+	done
+	return 1
+}
+
+# Prefer an explicit green/pwr LED; fall back to any led with "green".
+led=$(pick_led 'green|pwr|power' || true)
+[ -n "${led:-}" ] || led=$(pick_led 'status|led' || true)
+[ -n "${led:-}" ] || exit 0
+
+if [ -w "$led/trigger" ]; then
+	echo heartbeat > "$led/trigger" 2>/dev/null || true
+fi
+exit 0
