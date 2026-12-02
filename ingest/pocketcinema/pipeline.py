@@ -7,6 +7,8 @@ usable from a CLI.
 from __future__ import annotations
 
 import os
+import shutil
+import tempfile
 import threading
 import zlib
 from dataclasses import dataclass, field
@@ -32,6 +34,7 @@ class Reporter:
     on_log: Callable[[str], None] = lambda m: None
     on_overall: Callable[[int, int], None] = lambda done, total: None
     on_file: Callable[[float], None] = lambda frac: None
+    on_ff: Callable[[str], None] = lambda line: None   # raw ffmpeg output lines
 
 
 @dataclass
@@ -54,15 +57,43 @@ def _check(cancel: Optional[threading.Event]):
         raise Cancelled()
 
 
+def _copy_to_usb(src: str, dst: str, on_frac: Callable[[float], None]) -> None:
+    """Copy a finished file to the (slow) USB destination with progress."""
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    total = os.path.getsize(src) or 1
+    done = 0
+    tmp = dst + ".part"
+    with open(src, "rb") as fi, open(tmp, "wb") as fo:
+        while True:
+            chunk = fi.read(1024 * 1024)
+            if not chunk:
+                break
+            fo.write(chunk)
+            done += len(chunk)
+            on_frac(max(0.0, min(1.0, done / total)))
+        fo.flush()
+        os.fsync(fo.fileno())
+    os.replace(tmp, dst)
+
+
 def _process_video(tools: Tools, src: str, dst_abs: str, profile: Profile,
                    reporter: Reporter, force: bool) -> tuple[ff.Probe, str]:
-    """Normalize src -> dst_abs. Returns (output_probe, action)."""
+    """Normalize src into a local temp file, then copy it onto the USB (dst_abs).
+
+    Writing ffmpeg's output straight to the slow USB stick is fragile (stalls,
+    partial files); transcoding locally and copying the finished file is both
+    faster and safer. Returns (output_probe, action).
+    """
     p = ff.probe(tools, src)
     if not p.ok:
         raise RuntimeError(p.error or "ffprobe non riuscito")
 
     copy = ff.can_copy(p, profile)
     action = "copy" if copy else "transcode"
+    if not copy:
+        enc = ff.resolve_encoder(tools, profile)
+        reporter.on_log("  transcodifica " + ("(GPU NVIDIA / NVENC)" if enc == "nvenc"
+                                               else "(CPU / libx264)"))
 
     if os.path.isfile(dst_abs) and not force:
         try:
@@ -73,8 +104,16 @@ def _process_video(tools: Tools, src: str, dst_abs: str, profile: Profile,
             pass
 
     reporter.on_file(0.0)
-    ff.normalize(tools, src, dst_abs, profile, copy,
-                 on_progress=reporter.on_file, total_duration_s=p.duration_s)
+    tmpdir = tempfile.mkdtemp(prefix="pocketcinema-")
+    try:
+        tmp_out = os.path.join(tmpdir, os.path.basename(dst_abs) or "out.mp4")
+        ff.normalize(tools, src, tmp_out, profile, copy,
+                     on_progress=reporter.on_file, total_duration_s=p.duration_s,
+                     on_line=reporter.on_ff)
+        reporter.on_log("  copia su USB…")
+        _copy_to_usb(tmp_out, dst_abs, reporter.on_file)
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
     out = ff.probe(tools, dst_abs)
     return (out if out.ok else p), action
 

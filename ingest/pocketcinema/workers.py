@@ -71,6 +71,7 @@ class IngestWorker(QObject):
     overall = Signal(int, int)
     file_progress = Signal(float)
     log = Signal(str)
+    ff_output = Signal(str)        # raw ffmpeg output lines (live)
     finished = Signal(object)      # pipeline.Summary
     failed = Signal(str)
 
@@ -91,6 +92,7 @@ class IngestWorker(QObject):
             on_log=self.log.emit,
             on_overall=lambda d, t: self.overall.emit(d, t),
             on_file=lambda f: self.file_progress.emit(f),
+            on_ff=lambda line: self.ff_output.emit(line),
         )
         try:
             summary = pipeline.run(

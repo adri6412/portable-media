@@ -83,8 +83,10 @@ class MainWindow(QMainWindow):
         self.logview = QPlainTextEdit()
         self.logview.setReadOnly(True)
         self.logview.setMaximumBlockCount(2000)
-        self.logview.setMinimumHeight(140)
+        self.logview.setMinimumHeight(120)
         root.addWidget(self.logview)
+
+        root.addWidget(self._ffmpeg_group())
 
     def _settings_group(self) -> QGroupBox:
         g = QGroupBox("Impostazioni")
@@ -116,6 +118,33 @@ class MainWindow(QMainWindow):
         form.addWidget(self.sp_vbit, 2, 3)
         form.addWidget(QLabel("Qualità (CRF, +basso = meglio):"), 3, 0)
         form.addWidget(self.sp_crf, 3, 1)
+
+        self.cb_encoder = QComboBox()
+        # (label, value) — value stored in settings
+        for label, val in (("Auto (GPU NVIDIA se disponibile)", "auto"),
+                           ("GPU NVIDIA (NVENC)", "nvenc"),
+                           ("CPU (libx264)", "cpu")):
+            self.cb_encoder.addItem(label, val)
+        form.addWidget(QLabel("Encoder:"), 3, 2)
+        form.addWidget(self.cb_encoder, 3, 3)
+        return g
+
+    def _ffmpeg_group(self) -> QGroupBox:
+        g = QGroupBox("Output ffmpeg")
+        v = QVBoxLayout(g)
+        mono = "font-family: Consolas, 'DejaVu Sans Mono', monospace;"
+        # Live status line (frame=/time=/bitrate=), overwritten in place.
+        self.lbl_ffstat = QLabel("")
+        self.lbl_ffstat.setStyleSheet(mono + "color:#1a7f37;")
+        self.lbl_ffstat.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        v.addWidget(self.lbl_ffstat)
+        # Scrollback of ffmpeg's real messages (mapping, encoder, warnings).
+        self.ffview = QPlainTextEdit()
+        self.ffview.setReadOnly(True)
+        self.ffview.setMaximumBlockCount(600)
+        self.ffview.setMinimumHeight(90)
+        self.ffview.setStyleSheet(mono)
+        v.addWidget(self.ffview)
         return g
 
     def _sources_group(self) -> QGroupBox:
@@ -166,6 +195,8 @@ class MainWindow(QMainWindow):
         self.sp_height.setValue(s.height)
         self.sp_vbit.setValue(s.video_bitrate_k)
         self.sp_crf.setValue(s.crf)
+        i = self.cb_encoder.findData(s.encoder)
+        self.cb_encoder.setCurrentIndex(i if i >= 0 else 0)
         self.ed_dest.setText(s.dest_drive)
         for f in s.movie_folders:
             self.lst_movies.addItem(f)
@@ -179,6 +210,7 @@ class MainWindow(QMainWindow):
         s.height = self.sp_height.value()
         s.video_bitrate_k = self.sp_vbit.value()
         s.crf = self.sp_crf.value()
+        s.encoder = self.cb_encoder.currentData() or "auto"
         s.dest_drive = self.ed_dest.text().strip()
         s.movie_folders = [self.lst_movies.item(i).text() for i in range(self.lst_movies.count())]
         s.series_folders = [self.lst_series.item(i).text() for i in range(self.lst_series.count())]
@@ -220,6 +252,15 @@ class MainWindow(QMainWindow):
 
     def log(self, msg: str):
         self.logview.appendPlainText(msg)
+
+    def ff_line(self, line: str):
+        # The repeating progress status line (frame=.. time=.. bitrate=..) is
+        # overwritten in place; everything else scrolls in the box.
+        if ("frame=" in line) or ("time=" in line and "bitrate=" in line) \
+                or line.startswith("frame"):
+            self.lbl_ffstat.setText(line)
+        else:
+            self.ffview.appendPlainText(line)
 
     def _busy(self, busy: bool):
         for b in (self.btn_scan, self.btn_resolve, self.btn_write):
@@ -326,12 +367,15 @@ class MainWindow(QMainWindow):
         self.log(f"Scrittura su {dest} …")
         self._busy(True)
         self.overall.setValue(0)
+        self.ffview.clear()
+        self.lbl_ffstat.setText("")
         w = workers.IngestWorker(self.movies, self.series, dest, self.tools,
                                  s.profile(), self._tmdb())
         self._ingest_worker = w
         w.overall.connect(lambda d, t: (self.overall.setRange(0, max(t, 1)), self.overall.setValue(d)))
         w.file_progress.connect(lambda f: self.filebar.setValue(int(f * 100)))
         w.log.connect(self.log)
+        w.ff_output.connect(self.ff_line)
         w.finished.connect(self._on_write_done)
         w.failed.connect(self._on_worker_failed)
         self._run(w)

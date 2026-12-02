@@ -39,11 +39,12 @@ class Settings:
     crf: int = 21
     audio_bitrate_k: int = 128
     preset: str = "veryfast"
+    encoder: str = "auto"          # "auto" | "nvenc" | "cpu"
 
     def profile(self) -> Profile:
         return Profile(height=self.height, video_bitrate_k=self.video_bitrate_k,
                        crf=self.crf, audio_bitrate_k=self.audio_bitrate_k,
-                       preset=self.preset)
+                       preset=self.preset, encoder=self.encoder)
 
     def save(self, path: str = CONFIG_PATH) -> None:
         tmp = path + ".tmp"
