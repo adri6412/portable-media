@@ -1,0 +1,19 @@
+config BR2_PACKAGE_MEDIAD
+	bool "mediad"
+	depends on BR2_PACKAGE_HOST_GO_TARGET_ARCH_SUPPORTS
+	depends on BR2_PACKAGE_HOST_GO_TARGET_CGO_LINKING_SUPPORTS
+	depends on !BR2_STATIC_LIBS
+	help
+	  PocketCinema on-device media server and captive portal.
+
+	  A single static Go binary (standard library only) that serves a
+	  splash page, a single-page media app, a JSON API over catalog.json
+	  on the USB stick, and streams video files with HTTP Range support.
+
+	  Source lives in the repository's mediad/ directory (built as a
+	  local Go module).
+
+comment "mediad needs a toolchain supporting Go"
+	depends on !BR2_PACKAGE_HOST_GO_TARGET_ARCH_SUPPORTS || \
+		!BR2_PACKAGE_HOST_GO_TARGET_CGO_LINKING_SUPPORTS || \
+		BR2_STATIC_LIBS

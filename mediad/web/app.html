@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{SITE_NAME}}</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">🎬 {{SITE_NAME}}</div>
+    <input id="search" class="search" type="search" placeholder="Cerca film o serie…" autocomplete="off">
+  </header>
+
+  <main id="main">
+    <div id="loading" class="center muted">Caricamento…</div>
+  </main>
+
+  <!-- Detail sheet (series seasons / movie info) -->
+  <div id="sheet" class="sheet hidden" role="dialog" aria-modal="true">
+    <div class="sheet-inner">
+      <button class="close" data-close-sheet aria-label="Chiudi">✕</button>
+      <div id="sheet-body"></div>
+    </div>
+  </div>
+
+  <!-- Fullscreen player -->
+  <div id="player" class="player hidden">
+    <button class="close player-close" data-close-player aria-label="Chiudi">✕</button>
+    <video id="video" controls playsinline preload="metadata"></video>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

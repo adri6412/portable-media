@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{SITE_NAME}}</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: radial-gradient(1200px 600px at 50% -10%, #1d2740 0%, #0b0e17 60%, #070910 100%);
+    color: #eef2ff;
+    display: flex; align-items: center; justify-content: center;
+    padding: 24px;
+  }
+  .card {
+    width: 100%; max-width: 420px; text-align: center;
+    background: rgba(17, 22, 37, 0.72);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 20px;
+    padding: 40px 28px;
+    box-shadow: 0 30px 80px rgba(0,0,0,0.55);
+    backdrop-filter: blur(8px);
+  }
+  .logo {
+    font-size: 44px; line-height: 1; margin-bottom: 18px;
+  }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; letter-spacing: 0.5px; }
+  .sub { color: #9aa6c4; font-size: 0.95rem; margin: 0 0 28px; }
+  .wifi { display:inline-block; margin-bottom: 28px; padding: 6px 14px;
+    border-radius: 999px; background: rgba(120,160,255,0.12);
+    color:#bcd0ff; font-size:0.85rem; }
+  .btn {
+    display: inline-block; width: 100%;
+    padding: 15px 22px; border: 0; border-radius: 14px;
+    font-size: 1.1rem; font-weight: 650; cursor: pointer;
+    color: #0b0e17;
+    background: linear-gradient(180deg, #ffd36b, #f5a623);
+    text-decoration: none;
+    box-shadow: 0 10px 30px rgba(245,166,35,0.35);
+  }
+  .btn:active { transform: translateY(1px); }
+  .hint { margin-top: 22px; color:#7a86a6; font-size: 0.8rem; line-height:1.4; }
+</style>
+</head>
+<body>
+  <main class="card">
+    <div class="logo">🎬</div>
+    <h1>{{SITE_NAME}}</h1>
+    <p class="sub">Il tuo cinema portatile</p>
+    <div class="wifi">📶 {{WIFI_NAME}}</div>
+    <a class="btn" href="/app">Entra ▶</a>
+    <p class="hint">Se il video non parte in questa finestra, apri
+       <strong>{{WIFI_NAME}}</strong> nel browser del telefono.</p>
+  </main>
+  <script>
+    // If opened inside a captive mini-browser, the link still works; nothing else needed.
+  </script>
+</body>
+</html>

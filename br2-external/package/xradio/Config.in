@@ -1,0 +1,16 @@
+config BR2_PACKAGE_XRADIO
+	bool "xradio (XR819 onboard WiFi driver)"
+	depends on BR2_LINUX_KERNEL
+	help
+	  Out-of-tree kernel driver + firmware for the XRadio XR819 SDIO
+	  WiFi chip found on the Orange Pi Zero (H2+, 512 MB).
+
+	  WARNING: the XR819 driver is NOT in the mainline kernel and is
+	  historically unreliable in AP (hotspot) mode. This package builds
+	  an out-of-tree module from a community fork; it must be compatible
+	  with the kernel version selected in the defconfig. If it fails to
+	  build or is unstable, the robust alternative is a USB WiFi dongle
+	  (e.g. RTL8188EUS) which uses in-tree drivers — see docs/SETUP.md.
+
+	  Pin XRADIO_VERSION in xradio.mk to a commit known to compile
+	  against your kernel.

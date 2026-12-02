@@ -1,0 +1,6 @@
+menu "PocketCinema (Orange Pi Zero)"
+
+source "$BR2_EXTERNAL_OPIZERO_PATH/package/mediad/Config.in"
+source "$BR2_EXTERNAL_OPIZERO_PATH/package/xradio/Config.in"
+
+endmenu

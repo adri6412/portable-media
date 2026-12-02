@@ -1,0 +1,7 @@
+# PocketCinema ingestion tool (Windows GUI)
+PySide6>=6.6
+requests>=2.31
+guessit>=3.8
+# ffmpeg/ffprobe are external binaries (bundled or on PATH), not pip packages.
+# Packaging to a .exe:
+pyinstaller>=6.3

@@ -1,0 +1,79 @@
+name: Build PocketCinema image
+
+# Builds the Orange Pi Zero SD-card image with Buildroot on a GitHub runner and
+# uploads sdcard.img as an artifact. Manual trigger, or on push to main.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "br2-external/**"
+      - "mediad/**"
+      - "build.sh"
+      - ".github/workflows/build-image.yml"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Free up disk space
+        run: |
+          echo "Before:"; df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android \
+                      /opt/hostedtoolcache /usr/local/share/boost "$AGENT_TOOLSDIRECTORY" || true
+          sudo apt-get clean
+          echo "After:"; df -h /
+
+      - name: Install Buildroot host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential git wget cpio unzip rsync bc file \
+            libncurses-dev python3 python3-dev perl tar gzip bzip2 \
+            ca-certificates sed binutils diffutils findutils
+
+      - name: Cache Buildroot downloads
+        uses: actions/cache@v4
+        with:
+          path: dl
+          key: br-dl-${{ hashFiles('br2-external/configs/opizero_media.fragment') }}
+          restore-keys: br-dl-
+
+      - name: Build image
+        env:
+          # Keep the download cache in a stable, cacheable path.
+          BR2_DL_DIR: ${{ github.workspace }}/dl
+        run: |
+          # Buildroot refuses to run as root; the runner user is non-root already.
+          chmod +x build.sh
+          ./build.sh
+
+      - name: Show image info
+        if: always()
+        run: |
+          ls -lh output/images/ || true
+          df -h /
+
+      - name: Upload SD-card image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pocketcinema-sdcard-img
+          path: output/images/sdcard.img
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            output/build/build-time.log
+            output/build/*/*.log
+          if-no-files-found: ignore
+          retention-days: 7

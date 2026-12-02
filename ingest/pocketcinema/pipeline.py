@@ -1,0 +1,184 @@
+"""Orchestrate the full ingest: normalize video + download art + write catalog.json.
+
+Designed to run on a worker thread: pass a threading.Event as `cancel` and a
+Reporter for progress/log. No PySide6 import here, so it is unit-testable and
+usable from a CLI.
+"""
+from __future__ import annotations
+
+import os
+import threading
+import zlib
+from dataclasses import dataclass, field
+from typing import Callable, Optional
+
+from . import ffmpeg as ff
+from .catalog import CatalogBuilder
+from .ffmpeg import Profile, Tools
+from .model import MovieMatch, SeriesMatch
+from .tmdb import TMDB
+from . import util
+
+
+def _synthetic_id(title: str, year: Optional[int]) -> int:
+    # Stable across runs (unlike hash()); only used when TMDB id is missing.
+    # Offset into a high range to avoid clashing with real TMDB ids.
+    base = zlib.crc32(f"{title}|{year or 0}".encode("utf-8"))
+    return 1_000_000_000 + base
+
+
+@dataclass
+class Reporter:
+    on_log: Callable[[str], None] = lambda m: None
+    on_overall: Callable[[int, int], None] = lambda done, total: None
+    on_file: Callable[[float], None] = lambda frac: None
+
+
+@dataclass
+class Summary:
+    movies_added: int = 0
+    episodes_added: int = 0
+    transcoded: int = 0
+    copied: int = 0
+    skipped: int = 0
+    errors: list[str] = field(default_factory=list)
+    catalog_path: str = ""
+
+
+class Cancelled(Exception):
+    pass
+
+
+def _check(cancel: Optional[threading.Event]):
+    if cancel is not None and cancel.is_set():
+        raise Cancelled()
+
+
+def _process_video(tools: Tools, src: str, dst_abs: str, profile: Profile,
+                   reporter: Reporter, force: bool) -> tuple[ff.Probe, str]:
+    """Normalize src -> dst_abs. Returns (output_probe, action)."""
+    p = ff.probe(tools, src)
+    if not p.ok:
+        raise RuntimeError(p.error or "ffprobe non riuscito")
+
+    copy = ff.can_copy(p, profile)
+    action = "copy" if copy else "transcode"
+
+    if os.path.isfile(dst_abs) and not force:
+        try:
+            if os.path.getsize(dst_abs) > 0:
+                out = ff.probe(tools, dst_abs)
+                return (out if out.ok else p), "skip"
+        except OSError:
+            pass
+
+    reporter.on_file(0.0)
+    ff.normalize(tools, src, dst_abs, profile, copy,
+                 on_progress=reporter.on_file, total_duration_s=p.duration_s)
+    out = ff.probe(tools, dst_abs)
+    return (out if out.ok else p), action
+
+
+def run(movies: list[MovieMatch], series: list[SeriesMatch], *, dest_root: str,
+        tools: Tools, profile: Profile, tmdb: Optional[TMDB] = None,
+        reporter: Optional[Reporter] = None,
+        cancel: Optional[threading.Event] = None, force: bool = False) -> Summary:
+    reporter = reporter or Reporter()
+    s = Summary()
+    builder = CatalogBuilder()
+
+    total = len(movies) + sum(len(se.episodes) for se in series)
+    done = 0
+    reporter.on_overall(done, total)
+
+    def bump():
+        nonlocal done
+        done += 1
+        reporter.on_overall(done, total)
+
+    def art(url: str, rel: str):
+        if tmdb and url:
+            abs_path = os.path.join(dest_root, rel.replace("/", os.sep))
+            os.makedirs(os.path.dirname(abs_path), exist_ok=True)
+            if tmdb.download(url, abs_path):
+                return rel
+        return ""
+
+    # ----- movies -----
+    for m in movies:
+        _check(cancel)
+        mid = m.tmdb_id or _synthetic_id(m.title, m.year)
+        vrel = util.movie_video_rel(mid, m.title)
+        vabs = os.path.join(dest_root, vrel.replace("/", os.sep))
+        reporter.on_log(f"Film: {m.title} ({m.year or '—'})")
+        try:
+            if m.src is None:
+                raise RuntimeError("nessun file sorgente")
+            out, action = _process_video(tools, m.src.path, vabs, profile, reporter, force)
+            poster = art(m.poster_url, util.movie_art_rel(mid, "poster"))
+            backdrop = art(m.backdrop_url, util.movie_art_rel(mid, "backdrop"))
+            builder.add_movie(
+                id=mid, tmdb_id=m.tmdb_id, title=m.title, year=m.year or 0,
+                overview=m.overview, runtime_min=m.runtime_min or (out.duration_s // 60),
+                genres=m.genres, rating=m.rating, poster_path=poster,
+                backdrop_path=backdrop, file_path=vrel, duration_s=out.duration_s,
+                width=out.width, height=out.height)
+            s.movies_added += 1
+            s.__dict__[{"copy": "copied", "transcode": "transcoded", "skip": "skipped"}[action]] += 1
+        except Cancelled:
+            raise
+        except Exception as e:
+            s.errors.append(f"{m.title}: {e}")
+            reporter.on_log(f"  ! errore: {e}")
+        bump()
+
+    # ----- series -----
+    for se in series:
+        _check(cancel)
+        sid = se.tmdb_id or _synthetic_id(se.title, se.year)
+        reporter.on_log(f"Serie: {se.title} ({se.year or '—'})")
+        poster = art(se.poster_url, util.series_art_rel(sid, "poster"))
+        backdrop = art(se.backdrop_url, util.series_art_rel(sid, "backdrop"))
+
+        seasons_map: dict[int, list[dict]] = {}
+        for ep in se.episodes:
+            _check(cancel)
+            vrel = util.episode_video_rel(sid, ep.season, ep.episode)
+            vabs = os.path.join(dest_root, vrel.replace("/", os.sep))
+            tag = util.ep_tag(ep.season, ep.episode)
+            reporter.on_log(f"  {tag}: {ep.title or ep.src.path and os.path.basename(ep.src.path)}")
+            try:
+                out, action = _process_video(tools, ep.src.path, vabs, profile, reporter, force)
+                still = art(ep.still_url, util.episode_still_rel(sid, ep.season, ep.episode))
+                eid = util.episode_id(sid, ep.season, ep.episode)
+                seasons_map.setdefault(ep.season, []).append(builder.episode(
+                    id=eid, season_no=ep.season, episode_no=ep.episode,
+                    title=ep.title, overview=ep.overview,
+                    runtime_min=ep.runtime_min or (out.duration_s // 60),
+                    still_path=still, file_path=vrel, duration_s=out.duration_s))
+                s.episodes_added += 1
+                s.__dict__[{"copy": "copied", "transcode": "transcoded", "skip": "skipped"}[action]] += 1
+            except Cancelled:
+                raise
+            except Exception as e:
+                s.errors.append(f"{se.title} {tag}: {e}")
+                reporter.on_log(f"    ! errore: {e}")
+            bump()
+
+        seasons = []
+        for sn in sorted(seasons_map):
+            meta = se.season_meta.get(sn, {})
+            spost = art(meta.get("poster_url", ""), util.season_art_rel(sid, sn))
+            seasons.append(builder.season(
+                season_no=sn, overview=meta.get("overview", ""),
+                poster_path=spost,
+                episodes=sorted(seasons_map[sn], key=lambda e: e["episode_no"])))
+        if seasons:
+            builder.add_series(
+                id=sid, tmdb_id=se.tmdb_id, title=se.title, year=se.year or 0,
+                overview=se.overview, genres=se.genres, rating=se.rating,
+                poster_path=poster, backdrop_path=backdrop, seasons=seasons)
+
+    s.catalog_path = builder.write(dest_root)
+    reporter.on_log(f"catalog.json scritto: {s.catalog_path}")
+    return s

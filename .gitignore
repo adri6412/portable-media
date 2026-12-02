@@ -1,0 +1,22 @@
+# Buildroot: cloned tree and build output (rebuilt by CI / build.sh)
+/buildroot/
+/output/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+
+# PyInstaller
+/ingest/build/
+/ingest/dist/
+/ingest/ffmpeg/
+
+# Go build artifacts (mediad is built by Buildroot; no local binaries committed)
+/mediad/mediad
+*.exe
+
+# Editor / OS
+.DS_Store
+*.swp

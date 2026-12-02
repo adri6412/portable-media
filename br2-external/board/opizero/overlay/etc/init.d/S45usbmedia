@@ -1,0 +1,43 @@
+#!/bin/sh
+#
+# S45usbmedia — mount the USB media stick (label MEDIA) read-only at /mnt/media.
+#
+MOUNTPOINT=/mnt/media
+
+find_dev() {
+	# Prefer the partition labelled MEDIA.
+	DEV=$(findfs LABEL=MEDIA 2>/dev/null)
+	[ -z "$DEV" ] && DEV=$(blkid -L MEDIA 2>/dev/null)
+	if [ -z "$DEV" ]; then
+		# Fallback: first available USB block partition/device.
+		for d in /dev/sda1 /dev/sdb1 /dev/sda /dev/sdb; do
+			[ -b "$d" ] && DEV="$d" && break
+		done
+	fi
+	echo "$DEV"
+}
+
+start() {
+	mkdir -p "$MOUNTPOINT"
+	DEV=$(find_dev)
+	if [ -n "$DEV" ]; then
+		if mount -o ro,noatime "$DEV" "$MOUNTPOINT" 2>/dev/null; then
+			echo "media: mounted $DEV on $MOUNTPOINT"
+		else
+			echo "media: failed to mount $DEV"
+		fi
+	else
+		echo "media: no MEDIA stick found (insert it and reboot)"
+	fi
+}
+
+stop() {
+	umount "$MOUNTPOINT" 2>/dev/null
+}
+
+case "$1" in
+	start) start ;;
+	stop) stop ;;
+	restart) stop; start ;;
+	*) echo "Usage: $0 {start|stop|restart}"; exit 1 ;;
+esac

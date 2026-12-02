@@ -1,0 +1,32 @@
+# PocketCinema additions — appended on top of the in-tree orangepi_zero_defconfig
+# by build.sh (base board/kernel/U-Boot/SD-image settings are inherited).
+
+# --- On-device server ---
+BR2_PACKAGE_MEDIAD=y
+
+# --- Access point + captive portal userspace ---
+BR2_PACKAGE_HOSTAPD=y
+BR2_PACKAGE_HOSTAPD_DRIVER_NL80211=y
+BR2_PACKAGE_DNSMASQ=y
+BR2_PACKAGE_NFTABLES=y
+BR2_PACKAGE_IW=y
+BR2_PACKAGE_WIRELESS_REGDB=y
+
+# --- Onboard XR819 WiFi driver (fragile, out-of-tree) ---
+# OFF by default so the image always builds and boots. To use the onboard
+# WiFi, pin a compatible commit in package/xradio/xradio.mk and uncomment:
+# BR2_PACKAGE_XRADIO=y
+
+# --- Kernel config additions (wifi stack, exFAT/VFAT, nftables) ---
+BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_OPIZERO_PATH)/board/opizero/linux.fragment"
+
+# --- Rootfs overlay (configs + init scripts) and post-build hook ---
+BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_OPIZERO_PATH)/board/opizero/overlay"
+BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_OPIZERO_PATH)/board/opizero/post-build.sh"
+
+# --- Identity ---
+BR2_TARGET_GENERIC_HOSTNAME="pocketcinema"
+BR2_TARGET_GENERIC_ISSUE="PocketCinema media server"
+
+# Set a root password (CHANGE THIS). Empty password login is otherwise allowed.
+BR2_TARGET_GENERIC_ROOT_PASSWD="pocketcinema"
