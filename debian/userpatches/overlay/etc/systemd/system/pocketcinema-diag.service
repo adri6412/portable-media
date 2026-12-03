@@ -1,0 +1,15 @@
+[Unit]
+Description=PocketCinema boot diagnostic dump to USB stick
+# Run after the whole appliance stack has had its chance to start (or fail),
+# so the dumped journals/status reflect the real end-of-boot state.
+After=pocketcinema-netup.service pocketcinema-hostapd.service pocketcinema-dnsmasq.service pocketcinema-usbmedia.service mediad.service ssh.service pocketcinema-ready.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Give slow-appearing bits (XR819 SDIO, hostapd retries) a moment to settle.
+ExecStartPre=/bin/sleep 8
+ExecStart=/usr/local/sbin/pocketcinema-diag
+
+[Install]
+WantedBy=multi-user.target

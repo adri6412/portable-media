@@ -16,7 +16,7 @@ Main() {
 	apt-get update
 	apt-get install -y --no-install-recommends \
 		hostapd dnsmasq nftables iw rfkill wireless-regdb \
-		dosfstools exfatprogs util-linux openssh-server
+		dosfstools exfatprogs util-linux openssh-server avahi-daemon
 
 	echo "== PocketCinema: deploying overlay (configs, services, mediad) =="
 	# Armbian mounts userpatches/overlay at /tmp/overlay inside the chroot.
@@ -25,6 +25,7 @@ Main() {
 	chmod 0755 /usr/local/sbin/pocketcinema-netup \
 		/usr/local/sbin/pocketcinema-usbmedia \
 		/usr/local/sbin/pocketcinema-ready \
+		/usr/local/sbin/pocketcinema-diag \
 		/usr/bin/mediad
 	mkdir -p /mnt/media
 
@@ -54,7 +55,16 @@ Main() {
 	# is attached (the normal case: the appliance runs on WiFi).
 	systemctl mask systemd-networkd-wait-online.service 2>/dev/null || true
 	systemctl unmask ssh.service 2>/dev/null || true
+	# Generate host keys now: without them sshd refuses to start, which looks
+	# like "pings but no SSH" on first boot (Armbian may strip the stock keys).
+	ssh-keygen -A 2>/dev/null || true
+	# Use the classic always-on service, not socket activation (ssh.socket can
+	# leave :22 unanswered until first connect and confuses headless debugging).
+	systemctl disable ssh.socket 2>/dev/null || true
+	systemctl mask ssh.socket 2>/dev/null || true
 	systemctl enable ssh.service 2>/dev/null || systemctl enable sshd.service 2>/dev/null || true
+	# mDNS so "pocketcinema.local" resolves on the LAN without knowing the IP.
+	systemctl enable avahi-daemon.service 2>/dev/null || true
 
 	echo "== PocketCinema: enabling appliance services =="
 	systemctl enable pocketcinema-netup.service
@@ -63,11 +73,15 @@ Main() {
 	systemctl enable pocketcinema-usbmedia.service
 	systemctl enable mediad.service
 	systemctl enable pocketcinema-ready.service
+	systemctl enable pocketcinema-diag.service
 
 	echo "== PocketCinema: headless appliance tweaks =="
 	# Skip Armbian's interactive first-login wizard; set a known root password.
 	rm -f /root/.not_logged_in_yet 2>/dev/null || true
 	echo 'root:pocketcinema' | chpasswd
+	# Stable hostname (and matching mDNS name pocketcinema.local via avahi).
+	echo pocketcinema >/etc/hostname
+	printf '127.0.0.1\tlocalhost\n127.0.1.1\tpocketcinema\n' >/etc/hosts
 	echo REGDOMAIN=IT >/etc/default/crda 2>/dev/null || true
 
 	echo "== PocketCinema: customization done =="

@@ -1,0 +1,57 @@
+#!/bin/sh
+# pocketcinema-diag — write a boot diagnostic to the USB MEDIA stick so a
+# headless board (no screen, maybe no SSH, maybe no AP) can still be debugged:
+# pull the stick, read pocketcinema-diag.txt on any PC (FAT/exFAT).
+#
+# Best-effort and non-fatal: never block or fail the boot.
+set +e
+
+OUT=pocketcinema-diag.txt
+
+find_dev() {
+	d=$(findfs LABEL=MEDIA 2>/dev/null); [ -n "$d" ] && { echo "$d"; return; }
+	d=$(blkid -L MEDIA 2>/dev/null); [ -n "$d" ] && { echo "$d"; return; }
+	for c in /dev/sda1 /dev/sdb1 /dev/sda /dev/sdb; do
+		[ -b "$c" ] && { echo "$c"; return; }
+	done
+}
+
+collect() {
+	echo "=== PocketCinema diag $(date -u 2>/dev/null) ==="
+	echo "## uname";            uname -a
+	echo; echo "## ip addr";    ip addr
+	echo; echo "## ip route";   ip route
+	echo; echo "## wlan0?";     ip link show wlan0 2>&1
+	echo; echo "## listening sockets (:22 ssh / :80 mediad)"
+	{ ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null; } | grep -E ':22 |:80 ' 2>/dev/null
+	echo; echo "## ssh host keys"; ls -l /etc/ssh/ssh_host_* 2>&1
+	echo; echo "## failed units"; systemctl --failed --no-legend --no-pager 2>&1
+	for u in ssh ssh.socket pocketcinema-netup pocketcinema-hostapd \
+	         pocketcinema-dnsmasq pocketcinema-usbmedia mediad \
+	         pocketcinema-ready systemd-networkd; do
+		echo; echo "## systemctl status $u"
+		systemctl status "$u" --no-pager -n 12 2>&1
+	done
+	echo; echo "## lsmod (wifi stack)"; lsmod 2>/dev/null | grep -iE 'xradio|xr819|cfg80211|mac80211'
+	echo; echo "## dmesg (wifi/sdio/hostapd)"
+	dmesg 2>/dev/null | grep -iE 'xradio|xr819|sdio|wlan|hostapd|emac|dwmac' | tail -50
+	echo; echo "## journal pocketcinema-hostapd"; journalctl -u pocketcinema-hostapd -b --no-pager -n 40 2>&1
+	echo; echo "## journal pocketcinema-netup";   journalctl -u pocketcinema-netup   -b --no-pager -n 20 2>&1
+	echo; echo "## journal mediad";               journalctl -u mediad               -b --no-pager -n 25 2>&1
+	echo; echo "## journal ssh";                  journalctl -u ssh                  -b --no-pager -n 25 2>&1
+	echo; echo "=== end diag ==="
+}
+
+DEV=$(find_dev)
+[ -z "$DEV" ] && exit 0            # no stick → nothing to write to
+
+M=/run/pocketcinema-diag
+mkdir -p "$M"
+# FAT/exFAT allow a second (rw) mount alongside mediad's read-only /mnt/media.
+if mount -o rw "$DEV" "$M" 2>/dev/null; then
+	collect > "$M/$OUT" 2>&1
+	sync
+	umount "$M" 2>/dev/null
+fi
+rmdir "$M" 2>/dev/null
+exit 0
