@@ -29,6 +29,28 @@ Gira nel rootfs armhf (sotto qemu) a fine build e:
 - abilita i servizi PocketCinema;
 - disattiva il wizard di primo avvio Armbian e imposta `root:pocketcinema`.
 
+## Installare su un'Armbian già esistente (senza riflashare)
+
+Se hai già un'Armbian installata sulla board, `install-on-armbian.sh` la
+trasforma nell'appliance PocketCinema senza ricreare l'immagine. Esegui **sulla
+board, come root**, da un checkout del repo:
+
+```sh
+git clone https://github.com/adri6412/portable-media
+cd portable-media/debian
+sudo ./install-on-armbian.sh
+```
+
+Fa le stesse cose di `customize-image.sh` (pacchetti, overlay, servizi, SSH,
+avahi, hostname). `mediad` viene: preso da `--mediad <path>` se indicato, oppure
+compilato con la Go di sistema, oppure — se Go manca — lo script ti stampa il
+comando per cross-compilarlo sul PC e passarlo. Per sicurezza i servizi di rete
+vengono **solo abilitati** (non avviati), così non perdi la sessione SSH: tutto
+si attiva al **riavvio**. Opzioni: `--mediad`, `--set-root-pw`, `--reboot`, `-y`.
+
+⚠️ Converte la macchina in un **AP Wi-Fi chiuso** (NetworkManager disattivato,
+wlan0 statico, DNS dirottato per il portale, SSH root con password).
+
 ## Servizi (systemd) — equivalenti degli init.d Buildroot
 
 | unit | fa | init.d Buildroot |

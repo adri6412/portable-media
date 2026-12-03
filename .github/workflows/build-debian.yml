@@ -11,6 +11,9 @@ on:
     branches: [main]
     paths:
       - "debian/**"
+      # Files that don't affect the built image: don't trigger a ~20 min build.
+      - "!debian/install-on-armbian.sh"
+      - "!debian/README.md"
       - "mediad/**"
       - ".github/workflows/build-debian.yml"
 
