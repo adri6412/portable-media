@@ -18,8 +18,26 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from dataclasses import dataclass
 from typing import Callable, Optional
+
+
+class Cancelled(Exception):
+    """Raised when a running ffmpeg job is aborted via the cancel event."""
+
+
+def _safe_call(cb: Optional[Callable], *args) -> None:
+    """Invoke a reporter callback without ever letting it break the caller.
+
+    The GUI slots run across a thread boundary; an exception in one must not
+    kill the stderr-pump thread or abort the ffmpeg run."""
+    if cb is None:
+        return
+    try:
+        cb(*args)
+    except Exception:
+        pass
 
 
 @dataclass
@@ -253,17 +271,26 @@ _TIME_RE = re.compile(rb"out_time_ms=(\d+)")
 _SPLIT_RE = re.compile(rb"[\r\n]")
 
 
+def _is_status_line(raw: bytes) -> bool:
+    """A repeating ffmpeg progress line (frame=.. time=.. bitrate=..)."""
+    return (b"frame=" in raw) or (b"time=" in raw and b"bitrate=" in raw)
+
+
 def normalize(tools: Tools, src: str, dst: str, profile: Profile,
               copy: bool, on_progress: Optional[Callable[[float], None]] = None,
               total_duration_s: int = 0,
-              on_line: Optional[Callable[[str], None]] = None) -> None:
+              on_line: Optional[Callable[[str], None]] = None,
+              cancel: Optional[threading.Event] = None) -> None:
     """Run ffmpeg to produce dst.
 
     on_progress gets 0.0..1.0 (best-effort, from the machine-readable progress
-    stream on stdout). on_line gets each ffmpeg stderr line as it is emitted
-    (stream mapping, encoder banner, the live frame=/time= status, warnings),
-    so the GUI can show ffmpeg's own output.
-    """
+    stream on stdout) — emitted only when the integer percent changes, to avoid
+    flooding the GUI's cross-thread event queue. on_line gets ffmpeg stderr
+    lines; the fast repeating status line is throttled to ~5/s (the rest, like
+    stream mapping / encoder banner / warnings, are forwarded as-is). Reporter
+    callbacks are invoked defensively so a slow/raising GUI slot can neither
+    stall nor crash the encode. Pass `cancel` to abort: the ffmpeg process is
+    killed and Cancelled is raised."""
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     cmd = build_cmd(tools, src, dst, profile, copy)
     # -progress pipe:1 → parsable progress on stdout; stderr keeps the usual
@@ -277,6 +304,7 @@ def normalize(tools: Tools, src: str, dst: str, profile: Profile,
 
     def pump_stderr():
         buf = b""
+        last_status = 0.0
         try:
             while True:
                 chunk = proc.stderr.read(2048)
@@ -289,35 +317,55 @@ def normalize(tools: Tools, src: str, dst: str, profile: Profile,
                     line = raw.decode("utf-8", "ignore").strip()
                     if not line:
                         continue
-                    tail.append(line)
-                    if on_line:
-                        on_line(line)
+                    tail.append(line)         # always kept for error context
+                    if _is_status_line(raw):
+                        now = time.monotonic()
+                        if now - last_status < 0.2:
+                            continue          # throttle the fast status spam
+                        last_status = now
+                    _safe_call(on_line, line)
             rest = buf.decode("utf-8", "ignore").strip()
             if rest:
                 tail.append(rest)
-                if on_line:
-                    on_line(rest)
+                _safe_call(on_line, rest)
         except Exception:
             pass
 
     t = threading.Thread(target=pump_stderr, daemon=True)
     t.start()
+    cancelled = False
     try:
         if on_progress and total_duration_s > 0:
+            last_pct = -1
             for raw in proc.stdout:
+                if cancel is not None and cancel.is_set():
+                    cancelled = True
+                    break
                 m = _TIME_RE.search(raw)
                 if m:
                     done = int(m.group(1)) / 1_000_000.0
-                    on_progress(max(0.0, min(1.0, done / total_duration_s)))
+                    frac = max(0.0, min(1.0, done / total_duration_s))
+                    ip = int(frac * 100)
+                    if ip != last_pct:         # emit only on integer-% change
+                        last_pct = ip
+                        _safe_call(on_progress, frac)
         else:
-            proc.stdout.read()
+            while True:
+                if cancel is not None and cancel.is_set():
+                    cancelled = True
+                    break
+                if not proc.stdout.read(65536):
+                    break
+        if cancelled:
+            proc.kill()
         proc.wait()
     finally:
         t.join(timeout=5)
         proc.stdout.close()
         proc.stderr.close()
+    if cancelled:
+        raise Cancelled()
     if proc.returncode != 0:
         raise RuntimeError(f"ffmpeg fallito ({proc.returncode}): "
                            + " | ".join(list(tail)[-6:])[-300:])
-    if on_progress:
-        on_progress(1.0)
+    _safe_call(on_progress, 1.0)

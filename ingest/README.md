@@ -36,6 +36,16 @@ python main.py
 
 Collega poi la chiavetta all'Orange Pi, connettiti al WiFi **PocketCinema** e apri l'app.
 
+### Robustezza e annullamento
+
+- **`catalog.json` è sempre scritto** con tutto ciò che è stato completato, anche se un file fallisce,
+  una serie dà errore o premi **Annulla**: il catalog parziale è valido e l'Orange Pi mostra i titoli
+  già copiati. Rilanciando la scrittura si completa il resto senza duplicare.
+- **Annulla** ferma subito ffmpeg e interrompe la copia in corso (il file `.part` incompleto viene
+  rimosso): non devi più aspettare la fine del file corrente.
+- Errori di scrittura sulla chiavetta (spazio esaurito, stick rimosso) non fanno crashare il tool:
+  il file problematico finisce negli errori del riepilogo e gli altri proseguono.
+
 ## Uso senza GUI (CLI / scripting)
 
 Non richiede PySide6 — utile per automazioni o test:
