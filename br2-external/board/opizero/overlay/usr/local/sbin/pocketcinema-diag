@@ -1,0 +1,48 @@
+#!/bin/sh
+# pocketcinema-diag (Buildroot/BusyBox) — write a boot diagnostic to the USB
+# MEDIA stick so a headless board (no screen, maybe no SSH, maybe no AP) can
+# still be debugged: pull the stick, read pocketcinema-diag.txt on any PC.
+#
+# Best-effort and non-fatal: never block or fail the boot.
+set +e
+
+OUT=pocketcinema-diag.txt
+
+find_dev() {
+	d=$(findfs LABEL=MEDIA 2>/dev/null); [ -n "$d" ] && { echo "$d"; return; }
+	d=$(blkid -L MEDIA 2>/dev/null); [ -n "$d" ] && { echo "$d"; return; }
+	for c in /dev/sda1 /dev/sdb1 /dev/sda /dev/sdb; do
+		[ -b "$c" ] && { echo "$c"; return; }
+	done
+}
+
+collect() {
+	echo "=== PocketCinema (buildroot) diag $(date -u 2>/dev/null) ==="
+	echo "## uname";          uname -a
+	echo; echo "## ip addr";  ip addr
+	echo; echo "## ip route"; ip route
+	echo; echo "## wlan0?";   ip link show wlan0 2>&1
+	echo; echo "## listening sockets (:22 ssh / :80 mediad)"
+	netstat -ltn 2>/dev/null | grep -E ':22 |:80 '
+	echo; echo "## processes (ap/portal stack)"
+	ps w 2>/dev/null | grep -E 'hostapd|dnsmasq|mediad|dropbear|udhcpc' | grep -v grep
+	echo; echo "## dropbear host keys"; ls -l /etc/dropbear/ 2>&1
+	echo; echo "## hostapd log"; tail -n 60 /var/log/hostapd.log 2>/dev/null
+	echo; echo "## lsmod (wifi stack)"; lsmod 2>/dev/null | grep -iE 'xradio|xr819|cfg80211|mac80211'
+	echo; echo "## dmesg (wifi/sdio/eth)"
+	dmesg 2>/dev/null | grep -iE 'xradio|xr819|sdio|wlan|emac|dwmac' | tail -50
+	echo; echo "=== end diag ==="
+}
+
+DEV=$(find_dev)
+[ -z "$DEV" ] && exit 0            # no stick → nothing to write to
+
+M=/run/pcdiag
+mkdir -p "$M"
+if mount -o rw "$DEV" "$M" 2>/dev/null; then
+	collect > "$M/$OUT" 2>&1
+	sync
+	umount "$M" 2>/dev/null
+fi
+rmdir "$M" 2>/dev/null
+exit 0

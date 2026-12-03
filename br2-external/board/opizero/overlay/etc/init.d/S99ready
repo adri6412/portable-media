@@ -1,0 +1,37 @@
+#!/bin/sh
+#
+# S99ready — last boot step on a headless board:
+#   1) put the GREEN (power) LED on a heartbeat → a glance says "boot reached
+#      the end"; the kernel keeps the RED (status) LED as plain kernel-alive.
+#   2) write a diagnostic dump to the USB MEDIA stick (readable on any PC).
+#
+pick_led() {
+	# $1 = shell case-pattern over the LED names
+	for d in /sys/class/leds/*; do
+		[ -d "$d" ] || continue
+		n=$(basename "$d")
+		# shellcheck disable=SC2254
+		case "$n" in $1) echo "$d"; return 0 ;; esac
+	done
+	return 1
+}
+
+start() {
+	led=$(pick_led '*green*|*pwr*|*power*' || true)
+	[ -n "$led" ] || led=$(pick_led '*status*|*led*' || true)
+	if [ -n "$led" ] && [ -w "$led/trigger" ]; then
+		echo heartbeat >"$led/trigger" 2>/dev/null || true
+	fi
+
+	# Let hostapd/XR819 settle so the dump reflects the real end-of-boot state.
+	sleep 5
+	[ -x /usr/local/sbin/pocketcinema-diag ] && /usr/local/sbin/pocketcinema-diag
+}
+
+case "$1" in
+	start | "") start ;;
+	stop) : ;;
+	restart | reload) start ;;
+	*) echo "Usage: $0 {start|stop}"; exit 1 ;;
+esac
+exit 0

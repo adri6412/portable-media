@@ -12,6 +12,12 @@ BR2_PACKAGE_NFTABLES=y
 BR2_PACKAGE_IW=y
 BR2_PACKAGE_WIRELESS_REGDB=y
 
+# --- Headless service access: SSH (dropbear) ---
+# Lightweight SSH server so a headless board can be reached over the wired LAN
+# (eth0 already does DHCP via BR2_SYSTEM_DHCP inherited from the base defconfig).
+# Root login with password (BR2_TARGET_GENERIC_ROOT_PASSWD below) is allowed.
+BR2_PACKAGE_DROPBEAR=y
+
 # --- Onboard XR819 WiFi driver (fragile, out-of-tree) ---
 # OFF by default so the image always builds and boots. To use the onboard
 # WiFi, pin a compatible commit in package/xradio/xradio.mk and uncomment:

@@ -14,8 +14,10 @@ start() {
 	ip addr add 192.168.4.1/24 dev "$WIFACE" 2>/dev/null
 	nft -f /etc/nftables.conf 2>/dev/null
 
+	# -f logs to /var/log/hostapd.log so the diagnostic dump can show why the
+	# AP failed (e.g. XR819/wlan0 missing) on a headless board.
 	start-stop-daemon -S -q -b -m -p "$PIDHOSTAPD" \
-		-x /usr/sbin/hostapd -- /etc/hostapd/hostapd.conf
+		-x /usr/sbin/hostapd -- -f /var/log/hostapd.log /etc/hostapd/hostapd.conf
 	# give hostapd a moment to configure the interface before dnsmasq binds
 	sleep 1
 	start-stop-daemon -S -q -b -m -p "$PIDDNS" \
