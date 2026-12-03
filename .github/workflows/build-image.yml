@@ -43,6 +43,26 @@ jobs:
           key: br-dl-${{ hashFiles('br2-external/configs/opizero_media.fragment') }}
           restore-keys: br-dl-
 
+      - name: Cache ccache (compiler object cache)
+        uses: actions/cache@v4
+        with:
+          # Buildroot's ccache lives here by default (BR2_CCACHE=y).
+          path: ~/.buildroot-ccache
+          # Rolling key: always save a fresh copy, restore the newest prior one.
+          key: br-ccache-${{ github.run_id }}
+          restore-keys: br-ccache-
+
+      - name: Cache Buildroot output tree
+        uses: actions/cache@v4
+        with:
+          path: output
+          # Only config-affecting inputs are in the key: changing any of them
+          # makes an incremental build unsafe, so a change here is a cache MISS
+          # and (no restore-keys on purpose) forces a clean, correct rebuild.
+          # Overlay edits are re-applied every build; mediad is force-rebuilt in
+          # build.sh — so neither needs to bust this cache.
+          key: br-out-v1-${{ hashFiles('br2-external/configs/opizero_media.fragment', 'br2-external/board/opizero/linux.fragment', 'build.sh') }}
+
       - name: Build image
         env:
           # Keep the download cache in a stable, cacheable path.

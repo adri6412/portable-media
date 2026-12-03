@@ -1,6 +1,11 @@
 # PocketCinema additions — appended on top of the in-tree orangepi_zero_defconfig
 # by build.sh (base board/kernel/U-Boot/SD-image settings are inherited).
 
+# --- Build acceleration (mostly for CI) ---
+# ccache reuses compiled object files across builds; combined with the CI
+# output-tree cache it turns a ~40 min rebuild into a few minutes.
+BR2_CCACHE=y
+
 # --- On-device server ---
 BR2_PACKAGE_MEDIAD=y
 

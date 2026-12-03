@@ -32,6 +32,14 @@ echo ">> Merging PocketCinema fragment"
 cat "$EXT/configs/opizero_media.fragment" >>"$OUT/.config"
 make -C "$BR_DIR" BR2_EXTERNAL="$EXT" O="$OUT" olddefconfig
 
+# On a reused (CI-cached) output tree, force our own package to rebuild so its
+# source changes always take effect even though the rest of the tree is built
+# incrementally. Skipped on a clean build (no $OUT/build yet).
+if [ -d "$OUT/build" ]; then
+	echo ">> Reused output tree: forcing mediad rebuild"
+	make -C "$BR_DIR" BR2_EXTERNAL="$EXT" O="$OUT" mediad-dirclean || true
+fi
+
 echo ">> Building (first build downloads sources and compiles a toolchain; be patient) ..."
 make -C "$BR_DIR" BR2_EXTERNAL="$EXT" O="$OUT" -j"$JOBS"
 
