@@ -44,7 +44,8 @@ Non richiede PySide6 — utile per automazioni o test:
 python main.py cli --movies "D:\Film" --series "D:\Serie" --dest E:\ --key LA_TUA_TMDB_KEY
 ```
 
-Opzioni: `--language it-IT`, `--ffmpeg-dir <cartella>`, `--force` (riprocessa anche i file già presenti).
+Opzioni: `--language it-IT`, `--ffmpeg-dir <cartella>`, `--force` (riprocessa anche i file già presenti),
+`--mode copy` (non converte mai — vedi sotto).
 
 ## Creare l'`.exe`
 
@@ -61,6 +62,16 @@ pyinstaller build_exe.spec
 già **H.264** (profilo ≤ High, livello ≤ 4.1, `yuv420p`), l'audio è **AAC** e l'altezza
 non supera il target; altrimenti **transcodifica** a H.264/AAC ridimensionando all'altezza
 massima impostata. In entrambi i casi l'uscita è MP4 con `+faststart`.
+
+### Modalità video
+
+- **Auto** (default): il comportamento qui sopra — copia se già compatibile, altrimenti converte.
+- **Copy** (GUI: tendina "Modalità video" → *Copy — non converte mai*; CLI: `--mode copy`):
+  fa **sempre** solo copy/remux, su **qualsiasi** file, senza mai ri-codificare. È più veloce e
+  senza perdita, ma **non controlla il codec**: un file che non è già H.264/AAC (es. HEVC/H.265,
+  AV1, VP9, audio non-AAC) finisce comunque sulla chiavetta e sull'Orange Pi **non si riprodurrà**
+  (il chip non transcodifica a runtime). Usala solo se sai che le sorgenti sono già compatibili.
+  In questa modalità i parametri di transcodifica (altezza, bitrate, CRF, encoder) sono ignorati.
 
 ## Struttura del codice
 

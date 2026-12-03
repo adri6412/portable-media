@@ -40,6 +40,8 @@ def run_cli(args) -> int:
         print("TMDB non configurato: procedo senza metadati/locandine.")
 
     profile = settings.profile()
+    if args.mode:
+        profile.mode = args.mode
     rep = pipeline.Reporter(
         on_log=lambda m: print(m),
         on_overall=lambda d, t: print(f"\r[{d}/{t}]", end="", flush=True),
@@ -69,6 +71,10 @@ def main(argv=None) -> int:
     c.add_argument("--key", default="", help="TMDB API key")
     c.add_argument("--language", default="it-IT")
     c.add_argument("--ffmpeg-dir", default="", help="cartella con ffmpeg/ffprobe")
+    c.add_argument("--mode", choices=["auto", "copy"], default="",
+                   help="auto = copia-o-transcodifica (default); "
+                        "copy = solo remux, non converte mai (attenzione: i file "
+                        "non H.264/AAC non si riprodurranno sul device)")
     c.add_argument("--force", action="store_true", help="riprocessa anche i file già presenti")
 
     args = parser.parse_args(argv)

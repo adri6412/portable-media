@@ -40,11 +40,12 @@ class Settings:
     audio_bitrate_k: int = 128
     preset: str = "veryfast"
     encoder: str = "auto"          # "auto" | "nvenc" | "cpu"
+    mode: str = "auto"             # "auto" (copy-or-transcode) | "copy" (remux only)
 
     def profile(self) -> Profile:
         return Profile(height=self.height, video_bitrate_k=self.video_bitrate_k,
                        crf=self.crf, audio_bitrate_k=self.audio_bitrate_k,
-                       preset=self.preset, encoder=self.encoder)
+                       preset=self.preset, encoder=self.encoder, mode=self.mode)
 
     def save(self, path: str = CONFIG_PATH) -> None:
         tmp = path + ".tmp"

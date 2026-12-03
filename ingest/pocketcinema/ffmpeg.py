@@ -57,6 +57,14 @@ class Profile:
     audio_bitrate_k: int = 128
     preset: str = "veryfast"
     encoder: str = "auto"        # "auto" | "nvenc" (NVIDIA GPU) | "cpu" (libx264)
+    # Video mode:
+    #   "auto" — stream-copy when already device-compatible, else transcode.
+    #   "copy" — ALWAYS stream-copy (remux, no re-encoding), whatever the codec.
+    #            Faster and lossless, but a file the Orange Pi Zero cannot decode
+    #            (HEVC/H.265, AV1, VP9, non-AAC audio…) will land on the stick and
+    #            simply NOT play. Use only when you know the sources are already
+    #            H.264/AAC. The transcode params above are ignored in this mode.
+    mode: str = "auto"           # "auto" | "copy"
 
 
 def locate_tools(explicit_dir: str = "") -> Tools:

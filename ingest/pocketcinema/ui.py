@@ -127,7 +127,29 @@ class MainWindow(QMainWindow):
             self.cb_encoder.addItem(label, val)
         form.addWidget(QLabel("Encoder:"), 3, 2)
         form.addWidget(self.cb_encoder, 3, 3)
+
+        self.cb_mode = QComboBox()
+        for label, val in (("Auto (copia o converte secondo il codec)", "auto"),
+                           ("Copy — non converte mai (solo remux)", "copy")):
+            self.cb_mode.addItem(label, val)
+        self.cb_mode.currentIndexChanged.connect(self._on_mode_changed)
+        form.addWidget(QLabel("Modalità video:"), 4, 0)
+        form.addWidget(self.cb_mode, 4, 1, 1, 3)
+        self.lbl_mode_hint = QLabel(
+            "Copy è più veloce e senza perdita, ma i file non H.264/AAC "
+            "finiranno sulla chiavetta e NON si riprodurranno sul device.")
+        self.lbl_mode_hint.setWordWrap(True)
+        self.lbl_mode_hint.setStyleSheet("color: #a06000;")
+        self.lbl_mode_hint.setVisible(False)
+        form.addWidget(self.lbl_mode_hint, 5, 0, 1, 4)
         return g
+
+    def _on_mode_changed(self):
+        """In copy mode the transcode knobs are ignored → disable them."""
+        copy = (self.cb_mode.currentData() == "copy")
+        for w in (self.sp_height, self.sp_vbit, self.sp_crf, self.cb_encoder):
+            w.setEnabled(not copy)
+        self.lbl_mode_hint.setVisible(copy)
 
     def _ffmpeg_group(self) -> QGroupBox:
         g = QGroupBox("Output ffmpeg")
@@ -197,6 +219,9 @@ class MainWindow(QMainWindow):
         self.sp_crf.setValue(s.crf)
         i = self.cb_encoder.findData(s.encoder)
         self.cb_encoder.setCurrentIndex(i if i >= 0 else 0)
+        i = self.cb_mode.findData(s.mode)
+        self.cb_mode.setCurrentIndex(i if i >= 0 else 0)
+        self._on_mode_changed()
         self.ed_dest.setText(s.dest_drive)
         for f in s.movie_folders:
             self.lst_movies.addItem(f)
@@ -211,6 +236,7 @@ class MainWindow(QMainWindow):
         s.video_bitrate_k = self.sp_vbit.value()
         s.crf = self.sp_crf.value()
         s.encoder = self.cb_encoder.currentData() or "auto"
+        s.mode = self.cb_mode.currentData() or "auto"
         s.dest_drive = self.ed_dest.text().strip()
         s.movie_folders = [self.lst_movies.item(i).text() for i in range(self.lst_movies.count())]
         s.series_folders = [self.lst_series.item(i).text() for i in range(self.lst_series.count())]

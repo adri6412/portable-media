@@ -88,7 +88,16 @@ def _process_video(tools: Tools, src: str, dst_abs: str, profile: Profile,
     if not p.ok:
         raise RuntimeError(p.error or "ffprobe non riuscito")
 
-    copy = ff.can_copy(p, profile)
+    if (profile.mode or "auto").lower() == "copy":
+        # Forced copy: remux every file, never re-encode (even if the codec is
+        # not device-compatible — the user opted into this).
+        copy = True
+        reporter.on_log("  modalità copy: remux senza conversione")
+        if p.vcodec not in ("h264", "") or p.acodec not in ("aac", ""):
+            reporter.on_log(f"  ! attenzione: {p.vcodec or '?'}/{p.acodec or '?'} "
+                            "non è H.264/AAC — potrebbe non riprodursi sul device")
+    else:
+        copy = ff.can_copy(p, profile)
     action = "copy" if copy else "transcode"
     if not copy:
         enc = ff.resolve_encoder(tools, profile)
