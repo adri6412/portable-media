@@ -61,7 +61,33 @@ done
 [ "$(id -u)" -eq 0 ] || { echo "Devi eseguirlo come root (usa sudo)." >&2; exit 1; }
 command -v systemctl >/dev/null 2>&1 || { echo "Serve un sistema con systemd (Armbian/Debian)." >&2; exit 1; }
 command -v apt-get   >/dev/null 2>&1 || { echo "Serve apt-get (Debian/Armbian)." >&2; exit 1; }
-[ -d "$OVERLAY" ] || { echo "Overlay non trovato in $OVERLAY — esegui lo script dalla cartella debian/ del repo." >&2; exit 1; }
+
+# If run as a standalone copy (no repo around it), fetch the repo from GitHub
+# so the overlay files and mediad sources are available.
+REPO_URL="https://github.com/adri6412/portable-media"
+CLEANUP_TMP=""
+if [ ! -d "$OVERLAY" ]; then
+	echo "Overlay non trovato in locale: scarico il repo da $REPO_URL ..."
+	TMP="$(mktemp -d)"
+	CLEANUP_TMP="$TMP"
+	if command -v git >/dev/null 2>&1; then
+		git clone --depth 1 "$REPO_URL" "$TMP/portable-media" >/dev/null 2>&1 \
+			|| { echo "git clone fallito (connessione a GitHub?)." >&2; exit 1; }
+	elif command -v curl >/dev/null 2>&1; then
+		curl -fsSL "$REPO_URL/archive/refs/heads/main.tar.gz" | tar -xz -C "$TMP"
+		mv "$TMP"/portable-media-* "$TMP/portable-media" 2>/dev/null || true
+	elif command -v wget >/dev/null 2>&1; then
+		wget -qO- "$REPO_URL/archive/refs/heads/main.tar.gz" | tar -xz -C "$TMP"
+		mv "$TMP"/portable-media-* "$TMP/portable-media" 2>/dev/null || true
+	else
+		echo "Serve git oppure curl/wget per scaricare il repo." >&2; exit 1
+	fi
+	REPO="$TMP/portable-media"
+	SELF="$REPO/debian"
+	OVERLAY="$SELF/userpatches/overlay"
+fi
+[ -d "$OVERLAY" ] || { echo "Overlay ancora non trovato in $OVERLAY (download fallito?)." >&2; exit 1; }
+trap '[ -n "$CLEANUP_TMP" ] && rm -rf "$CLEANUP_TMP"' EXIT
 
 ARCH="$(uname -m)"
 case "$ARCH" in
