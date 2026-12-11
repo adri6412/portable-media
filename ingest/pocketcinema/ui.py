@@ -363,11 +363,21 @@ class MainWindow(QMainWindow):
         self.log("Ricerca metadati su TMDB…")
         self._busy(True)
         w = workers.ResolveWorker(tmdb, self.movies, self.series)
-        w.progress.connect(lambda n, t: self.overall.setRange(0, t) or self.overall.setValue(n))
+        w.progress.connect(self._on_overall)
         w.log.connect(self.log)
         w.done.connect(self._on_resolve_done)
         w.failed.connect(self._on_worker_failed)
         self._run(w)
+
+    # Slots on the widget: PySide queues them onto the GUI thread. (Lambdas have
+    # no receiver QObject, so they ran in the worker thread and touched widgets
+    # from there, which crashes on Windows.)
+    def _on_overall(self, n, t):
+        self.overall.setRange(0, max(t, 1))
+        self.overall.setValue(n)
+
+    def _on_file_progress(self, f):
+        self.filebar.setValue(int(f * 100))
 
     def _on_resolve_done(self, movies, series):
         self.movies, self.series = movies, series
@@ -398,8 +408,8 @@ class MainWindow(QMainWindow):
         w = workers.IngestWorker(self.movies, self.series, dest, self.tools,
                                  s.profile(), self._tmdb())
         self._ingest_worker = w
-        w.overall.connect(lambda d, t: (self.overall.setRange(0, max(t, 1)), self.overall.setValue(d)))
-        w.file_progress.connect(lambda f: self.filebar.setValue(int(f * 100)))
+        w.overall.connect(self._on_overall)
+        w.file_progress.connect(self._on_file_progress)
         w.log.connect(self.log)
         w.ff_output.connect(self.ff_line)
         w.finished.connect(self._on_write_done)

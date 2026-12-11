@@ -55,11 +55,17 @@ class ResolveWorker(QObject):
             total = len(self.movies) + len(self.series)
             n = 0
             for m in self.movies:
-                self.tmdb.resolve_movie(m)
+                try:
+                    self.tmdb.resolve_movie(m)
+                except Exception as e:
+                    self.log.emit(f"TMDB: {m.title}: {e}")
                 n += 1
                 self.progress.emit(n, total)
             for s in self.series:
-                self.tmdb.resolve_series(s)
+                try:
+                    self.tmdb.resolve_series(s)
+                except Exception as e:
+                    self.log.emit(f"TMDB: {s.title}: {e}")
                 n += 1
                 self.progress.emit(n, total)
             self.done.emit(self.movies, self.series)
