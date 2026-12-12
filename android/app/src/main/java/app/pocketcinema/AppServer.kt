@@ -15,8 +15,8 @@ import java.nio.channels.FileChannel
 
 /**
  * Sostituisce `mediad`: la WebView carica https://pocketcinema.local/ e ogni richiesta
- * viene intercettata e servita da qui (stessi endpoint di mediad: /api/*, /stream/*, /m/*,
- * /static/*), leggendo i file direttamente dalla chiavetta. Nessuna rete, nessun socket.
+ * viene intercettata e servita da qui (stessi endpoint di mediad: /api, /stream, /m,
+ * /static), leggendo i file direttamente dalla chiavetta. Nessuna rete, nessun socket.
  */
 class AppServer(private val ctx: Context) {
     val drive = Drive(ctx)
