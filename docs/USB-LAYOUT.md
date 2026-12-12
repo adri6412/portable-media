@@ -120,9 +120,11 @@ NON vanno scritti — li aggiunge `mediad` a runtime):
 
 ### Idempotenza
 
-La ri-esecuzione del tool **riscrive** `catalog.json` da capo dall'indice corrente e
-ricopia solo i file mancanti o cambiati. Usare `id` stabili (TMDB) garantisce che
-aggiornamenti e nuove aggiunte non creino duplicati.
+La ri-esecuzione del tool **unisce** (merge) il `catalog.json` già presente sulla chiavetta
+con quanto elaborato in quella esecuzione: le voci con lo stesso `id` vengono aggiornate,
+le altre restano; per le serie gli episodi si sommano (chiave: `episodes[].id`). Così
+aggiungere pochi file non cancella il resto della libreria. Prima di scrivere, il file
+precedente viene salvato come `catalog.json.bak`. Usare `id` stabili (TMDB) evita duplicati.
 
 ## Versionamento
 

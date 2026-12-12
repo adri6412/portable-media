@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime as _dt
 import json
 import os
+import shutil
 
 from . import GENERATOR, SCHEMA_VERSION
 
@@ -81,9 +82,68 @@ class CatalogBuilder:
             "series": sorted(self.series, key=lambda s: s["title"].lower()),
         }
 
-    def write(self, dest_root: str) -> str:
-        """Write <dest_root>/catalog.json atomically. Returns the path."""
+    # ----- merge with what is already on the stick -----
+
+    @staticmethod
+    def _load_existing(path: str) -> dict | None:
+        """Return the catalog already on the stick, or None if absent/unusable."""
+        try:
+            with open(path, "r", encoding="utf-8-sig") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return None
+        if not isinstance(data, dict) or int(data.get("schema_version", 1)) > SCHEMA_VERSION:
+            return None
+        return data
+
+    @staticmethod
+    def _merge_series(old: dict, new: dict) -> dict:
+        """New run wins on metadata; seasons/episodes are unioned (episode id is the key)."""
+        seasons: dict[int, dict] = {}
+        for sn in old.get("seasons", []):
+            seasons[sn["season_no"]] = {**sn, "episodes": {e["id"]: e for e in sn.get("episodes", [])}}
+        for sn in new.get("seasons", []):
+            cur = seasons.setdefault(sn["season_no"], {**sn, "episodes": {}})
+            cur.update({k: v for k, v in sn.items() if k != "episodes"})
+            for e in sn.get("episodes", []):
+                cur["episodes"][e["id"]] = e
+        merged = dict(new)
+        merged["seasons"] = [
+            {**seasons[n], "episodes": sorted(seasons[n]["episodes"].values(),
+                                              key=lambda e: e["episode_no"])}
+            for n in sorted(seasons)
+        ]
+        return merged
+
+    def merge_existing(self, existing: dict) -> None:
+        """Fold the catalog already on the stick into this builder (this run's entries win)."""
+        mine_m = {m["id"]: m for m in self.movies}
+        merged_m = {m["id"]: m for m in existing.get("movies", []) if "id" in m}
+        merged_m.update(mine_m)
+        self.movies = list(merged_m.values())
+
+        mine_s = {s["id"]: s for s in self.series}
+        merged_s = {s["id"]: s for s in existing.get("series", []) if "id" in s}
+        for sid, new in mine_s.items():
+            merged_s[sid] = self._merge_series(merged_s[sid], new) if sid in merged_s else new
+        self.series = list(merged_s.values())
+
+    def write(self, dest_root: str, merge: bool = True) -> str:
+        """Write <dest_root>/catalog.json atomically. Returns the path.
+
+        By default the catalog already on the stick is MERGED, not replaced, so
+        ingesting a few files never wipes the rest of the library. The previous
+        file is kept as catalog.json.bak.
+        """
         path = os.path.join(dest_root, "catalog.json")
+        if os.path.isfile(path):
+            existing = self._load_existing(path) if merge else None
+            try:
+                shutil.copy2(path, path + ".bak")
+            except OSError:
+                pass
+            if existing:
+                self.merge_existing(existing)
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(self.to_dict(), f, ensure_ascii=False, indent=2)
