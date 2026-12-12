@@ -45,7 +45,13 @@ function showNotice(ico, title, msg, offerPick = false) {
     el("h2", { textContent: title }),
     el("p", { textContent: msg }),
   );
-  if (NATIVE && offerPick) box.append(pickButton());
+  if (NATIVE && offerPick) {
+    box.append(pickButton());
+    const rb = el("button", { className: "play-btn", textContent: "Ricostruisci catalogo" });
+    rb.style.marginLeft = "8px";
+    rb.onclick = () => window.PCNative.rebuild();
+    box.append(rb);
+  }
   $("#main").replaceChildren(box);
 }
 
@@ -64,10 +70,15 @@ function render(filter = "") {
   if (movies.length) main.append(section("Film", movies.map((m) => posterCard(m, "movie"))));
   if (series.length) main.append(section("Serie TV", series.map((s) => posterCard(s, "series"))));
   if (NATIVE && !f) {
-    const change = el("p", { className: "center" }, el("a", { href: "#", textContent: "Cambia chiavetta" }));
-    change.firstChild.style.color = "var(--muted)";
-    change.firstChild.onclick = (e) => { e.preventDefault(); window.PCNative.pickDrive(); };
-    main.append(change);
+    const link = (text, fn) => {
+      const a = el("a", { href: "#", textContent: text });
+      a.style.cssText = "color:var(--muted);margin:0 12px";
+      a.onclick = (e) => { e.preventDefault(); fn(); };
+      return a;
+    };
+    main.append(el("p", { className: "center" },
+      link("Cambia chiavetta", () => window.PCNative.pickDrive()),
+      link("Ricostruisci catalogo", () => window.PCNative.rebuild())));
   }
 }
 

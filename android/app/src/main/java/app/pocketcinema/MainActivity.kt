@@ -1,6 +1,7 @@
 package app.pocketcinema
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -78,11 +79,36 @@ class MainActivity : Activity() {
     private inner class Bridge {
         @JavascriptInterface
         fun pickDrive() = runOnUiThread { openPicker() }
+
+        @JavascriptInterface
+        fun rebuild() = runOnUiThread { startRebuild() }
+    }
+
+    private fun startRebuild() {
+        if (server.drive.treeUri() == null) {
+            AlertDialog.Builder(this).setMessage("Seleziona prima la chiavetta.").setPositiveButton("OK", null).show()
+            return
+        }
+        val dlg = AlertDialog.Builder(this).setTitle("Ricostruisco il catalogo")
+            .setMessage("Leggo i file sulla chiavetta…").setCancelable(false).show()
+        Thread {
+            val msg = try {
+                server.drive.rebuild { p -> runOnUiThread { dlg.setMessage(p) } }
+            } catch (e: Exception) {
+                e.message ?: "Errore sconosciuto"
+            }
+            runOnUiThread {
+                dlg.dismiss()
+                AlertDialog.Builder(this).setMessage(msg).setPositiveButton("OK", null).show()
+                web.loadUrl(AppServer.BASE)
+            }
+        }.start()
     }
 
     private fun openPicker() {
         val i = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
-            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
                 Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
                 Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
         )
@@ -97,8 +123,12 @@ class MainActivity : Activity() {
         if (requestCode != REQ_TREE || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         try {
-            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        } catch (_: Exception) { /* permesso solo per questa sessione */ }
+            contentResolver.takePersistableUriPermission(
+                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        } catch (_: Exception) {
+            try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            catch (_: Exception) { /* permesso solo per questa sessione */ }
+        }
         server.drive.setTree(uri)
         web.loadUrl(AppServer.BASE)
     }

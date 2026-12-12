@@ -1,12 +1,14 @@
 package app.pocketcinema
 
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.FileInputStream
+import java.io.IOException
 
 /**
  * Accesso alla chiavetta (cartella scelta dall'utente via Storage Access Framework)
@@ -180,6 +182,201 @@ class Drive(private val ctx: Context) {
 
     fun movieFile(id: Long): String? { catalog(false); return movieFiles[id]?.takeIf { it.isNotEmpty() } }
     fun episodeFile(id: Long): String? { catalog(false); return episodeFiles[id]?.takeIf { it.isNotEmpty() } }
+
+    // ---------- ricostruzione catalogo dai file presenti sulla chiavetta ----------
+
+    private class Child(val id: String, val name: String, val dir: Boolean)
+
+    private fun children(docId: String): List<Child> {
+        val tree = treeUri() ?: return emptyList()
+        val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
+        val out = ArrayList<Child>()
+        ctx.contentResolver.query(
+            uri,
+            arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE
+            ), null, null, null
+        )?.use { c ->
+            while (c.moveToNext()) {
+                out.add(Child(c.getString(0), c.getString(1) ?: "", c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR))
+            }
+        }
+        return out.sortedBy { it.name }
+    }
+
+    private fun subdir(docId: String, name: String): String? =
+        children(docId).firstOrNull { it.dir && it.name == name }?.id
+
+    private fun probe(docId: String): Triple<Int, Int, Int> {   // durata s, larghezza, altezza
+        val tree = treeUri() ?: return Triple(0, 0, 0)
+        val r = MediaMetadataRetriever()
+        return try {
+            ctx.contentResolver.openFileDescriptor(DocumentsContract.buildDocumentUriUsingTree(tree, docId), "r")?.use {
+                r.setDataSource(it.fileDescriptor)
+            }
+            fun num(k: Int) = r.extractMetadata(k)?.toLongOrNull() ?: 0L
+            Triple(
+                (num(MediaMetadataRetriever.METADATA_KEY_DURATION) / 1000).toInt(),
+                num(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH).toInt(),
+                num(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT).toInt()
+            )
+        } catch (_: Exception) { Triple(0, 0, 0) } finally { try { r.release() } catch (_: Exception) {} }
+    }
+
+    private fun exists(rel: String): Boolean = try {
+        openFd(rel)?.use { true } ?: false
+    } catch (_: Exception) { false }
+
+    private fun writeRoot(name: String, text: String) {
+        val tree = treeUri() ?: throw IOException("nessuna chiavetta")
+        val rootId = DocumentsContract.getTreeDocumentId(tree)
+        val found = children(rootId).firstOrNull { !it.dir && it.name == name }
+        val uri = if (found != null) DocumentsContract.buildDocumentUriUsingTree(tree, found.id)
+        else DocumentsContract.createDocument(
+            ctx.contentResolver, DocumentsContract.buildDocumentUriUsingTree(tree, rootId),
+            "application/octet-stream", name
+        ) ?: throw IOException("impossibile creare $name")
+        (ctx.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("scrittura non permessa"))
+            .use { it.write(text.toByteArray(Charsets.UTF_8)) }
+    }
+
+    private fun prettyTitle(fileName: String) =
+        fileName.substringBeforeLast('.').replace('-', ' ').replace('_', ' ').trim()
+            .split(' ').filter { it.isNotEmpty() }
+            .joinToString(" ") { w -> w.replaceFirstChar { c -> c.uppercase() } }
+
+    /**
+     * Rilegge media/movies/<id>/*.mp4 e media/series/<id>/sNNeMM.mp4 e aggiunge a
+     * catalog.json i file che non vi compaiono (le voci esistenti restano intatte;
+     * il vecchio file viene salvato come catalog.json.bak). Restituisce un riepilogo.
+     */
+    fun rebuild(progress: (String) -> Unit): String {
+        val tree = treeUri() ?: throw IOException("Seleziona prima la chiavetta.")
+        val rootId = DocumentsContract.getTreeDocumentId(tree)
+
+        // Catalogo esistente GREZZO (senza campi calcolati) oppure scheletro nuovo.
+        var oldText: String? = null
+        val root = try {
+            openFd("catalog.json")?.use {
+                oldText = FileInputStream(it.fileDescriptor).readBytes().toString(Charsets.UTF_8).removePrefix("\uFEFF")
+                JSONObject(oldText!!)
+            }
+        } catch (_: Exception) { null } ?: JSONObject()
+        if (!root.has("schema_version")) root.put("schema_version", SCHEMA_VERSION)
+        val movies = root.optJSONArray("movies") ?: JSONArray().also { root.put("movies", it) }
+        val series = root.optJSONArray("series") ?: JSONArray().also { root.put("series", it) }
+
+        val known = HashSet<String>()
+        for (i in 0 until movies.length()) known.add(movies.getJSONObject(i).optString("file_path"))
+        for (i in 0 until series.length()) {
+            val seasons = series.getJSONObject(i).optJSONArray("seasons") ?: continue
+            for (j in 0 until seasons.length()) {
+                val eps = seasons.getJSONObject(j).optJSONArray("episodes") ?: continue
+                for (k in 0 until eps.length()) known.add(eps.getJSONObject(k).optString("file_path"))
+            }
+        }
+
+        val mediaId = subdir(rootId, "media") ?: throw IOException("Cartella 'media' non trovata: scegli la radice della chiavetta.")
+        var addedMovies = 0; var addedEps = 0; var skipped = 0
+
+        // ----- film -----
+        subdir(mediaId, "movies")?.let { moviesId ->
+            for (d in children(moviesId)) {
+                val mid = d.name.toLongOrNull() ?: continue
+                if (!d.dir) continue
+                val f = children(d.id).firstOrNull { !it.dir && it.name.endsWith(".mp4", true) } ?: continue
+                val rel = "media/movies/$mid/${f.name}"
+                if (rel in known) { skipped++; continue }
+                progress("Film: ${prettyTitle(f.name)}")
+                val (dur, w, h) = probe(f.id)
+                val poster = "art/movies/$mid/poster.jpg".takeIf { exists(it) } ?: ""
+                val backdrop = "art/movies/$mid/backdrop.jpg".takeIf { exists(it) } ?: ""
+                movies.put(JSONObject()
+                    .put("id", mid).put("tmdb_id", if (mid < 1_000_000_000L) mid else 0L)
+                    .put("title", prettyTitle(f.name)).put("year", 0).put("overview", "")
+                    .put("runtime_min", dur / 60).put("genres", "").put("rating", 0.0)
+                    .put("poster_path", poster).put("backdrop_path", backdrop)
+                    .put("file_path", rel).put("duration_s", dur).put("width", w).put("height", h))
+                addedMovies++
+            }
+        }
+
+        // ----- serie -----
+        val epRe = Regex("^s(\\d{1,3})e(\\d{1,3})\\.mp4$", RegexOption.IGNORE_CASE)
+        subdir(mediaId, "series")?.let { seriesId ->
+            for (d in children(seriesId)) {
+                val sid = d.name.toLongOrNull() ?: continue
+                if (!d.dir) continue
+                val fresh = children(d.id).mapNotNull { f ->
+                    val m = epRe.matchEntire(f.name) ?: return@mapNotNull null
+                    val rel = "media/series/$sid/${f.name}"
+                    if (rel in known) { skipped++; null } else Triple(m.groupValues[1].toInt(), m.groupValues[2].toInt(), f to rel)
+                }
+                if (fresh.isEmpty()) continue
+
+                var s: JSONObject? = null
+                for (i in 0 until series.length()) if (series.getJSONObject(i).optLong("id") == sid) s = series.getJSONObject(i)
+                if (s == null) {
+                    s = JSONObject()
+                        .put("id", sid).put("tmdb_id", if (sid < 1_000_000_000L) sid else 0L)
+                        .put("title", "Serie $sid").put("year", 0).put("overview", "").put("genres", "").put("rating", 0.0)
+                        .put("poster_path", "art/series/$sid/poster.jpg".takeIf { exists(it) } ?: "")
+                        .put("backdrop_path", "art/series/$sid/backdrop.jpg".takeIf { exists(it) } ?: "")
+                        .put("seasons", JSONArray())
+                    series.put(s)
+                }
+                progress("Serie: ${s.optString("title")} (+${fresh.size})")
+                val seasons = s.optJSONArray("seasons") ?: JSONArray().also { s.put("seasons", it) }
+                for ((sn, en, pair) in fresh) {
+                    val (f, rel) = pair
+                    var season: JSONObject? = null
+                    for (i in 0 until seasons.length()) if (seasons.getJSONObject(i).optInt("season_no") == sn) season = seasons.getJSONObject(i)
+                    if (season == null) {
+                        season = JSONObject().put("season_no", sn).put("overview", "").put("poster_path", "")
+                            .put("episodes", JSONArray())
+                        seasons.put(season)
+                    }
+                    val (dur, _, _) = probe(f.id)
+                    season.getJSONArray("episodes").put(JSONObject()
+                        .put("id", sid * 10000 + sn * 100 + en).put("season_no", sn).put("episode_no", en)
+                        .put("title", "").put("overview", "").put("runtime_min", dur / 60)
+                        .put("still_path", "art/series/$sid/s%02de%02d.jpg".format(sn, en).takeIf { exists(it) } ?: "")
+                        .put("file_path", rel).put("duration_s", dur))
+                    addedEps++
+                }
+                // ordina stagioni ed episodi
+                val sortedSeasons = (0 until seasons.length()).map { seasons.getJSONObject(it) }.sortedBy { it.optInt("season_no") }
+                val newSeasons = JSONArray()
+                for (sn in sortedSeasons) {
+                    val eps = sn.getJSONArray("episodes")
+                    val sortedEps = (0 until eps.length()).map { eps.getJSONObject(it) }.sortedBy { it.optInt("episode_no") }
+                    sn.put("episodes", JSONArray(sortedEps))
+                    newSeasons.put(sn)
+                }
+                s.put("seasons", newSeasons)
+            }
+        }
+
+        if (addedMovies + addedEps == 0) {
+            return "Nessun file nuovo: il catalogo era già completo (${skipped} file già presenti)."
+        }
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
+        fmt.timeZone = java.util.TimeZone.getTimeZone("UTC")
+        root.put("generated_at", fmt.format(java.util.Date()))
+        root.put("generator", "pocketcinema-android 1.0.0")
+        progress("Scrivo catalog.json…")
+        try {
+            oldText?.let { writeRoot("catalog.json.bak", it) }
+            writeRoot("catalog.json", root.toString(2))
+        } catch (e: Exception) {
+            throw IOException("Non riesco a scrivere sulla chiavetta (${e.message}). Tocca \"Cambia chiavetta\" e " +
+                "concedi anche la modifica dei file.")
+        }
+        synchronized(this) { cat = null; stamp = null }
+        return "Aggiunti $addedMovies film e $addedEps episodi (già presenti: $skipped)."
+    }
 
     companion object { const val SCHEMA_VERSION = 1 }
 }

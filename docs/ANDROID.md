@@ -23,3 +23,13 @@ Actions → **Build Android APK** → Run workflow → scarica l'artifact `Pocke
 Note: serve exFAT/FAT32 come da [USB-LAYOUT.md](USB-LAYOUT.md); i video devono essere
 H.264/AAC MP4 (garantito dal tool PC). L'APK è firmato con chiave di debug: per aggiornare
 un'installazione esistente da un build diverso occorre prima disinstallare.
+
+## Ricostruisci catalogo (dall'app)
+
+Se il catalogo sulla chiavetta è incompleto o perso, tocca **Ricostruisci catalogo** (in fondo
+alla lista, o nella schermata "Nessuna chiavetta"). L'app rilegge `media/movies/<id>/*.mp4` e
+`media/series/<id>/sNNeMM.mp4`, aggiunge a `catalog.json` i file che mancano (durata/risoluzione
+lette dal file) e salva il vecchio come `catalog.json.bak`. Senza TMDB i titoli dei film vengono
+dal nome del file e le serie si chiamano "Serie <id>": per i metadati usa il tool Windows.
+Richiede il permesso di **modifica** alla cartella: se compare un errore di scrittura, tocca
+"Cambia chiavetta" e riseleziona concedendolo.
