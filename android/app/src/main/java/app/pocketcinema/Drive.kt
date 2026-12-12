@@ -248,7 +248,7 @@ class Drive(private val ctx: Context) {
             .joinToString(" ") { w -> w.replaceFirstChar { c -> c.uppercase() } }
 
     /**
-     * Rilegge media/movies/<id>/*.mp4 e media/series/<id>/sNNeMM.mp4 e aggiunge a
+     * Rilegge i file mp4 in media/movies/<id> e media/series/<id> (sNNeMM.mp4) e aggiunge a
      * catalog.json i file che non vi compaiono (le voci esistenti restano intatte;
      * il vecchio file viene salvato come catalog.json.bak). Restituisce un riepilogo.
      */
