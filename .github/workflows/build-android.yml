@@ -5,7 +5,7 @@ name: Build Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, claude/festive-brown-l2g9r9]
     paths:
       - "android/**"
       - "mediad/web/**"
