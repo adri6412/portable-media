@@ -9,7 +9,7 @@ import threading
 
 from PySide6.QtCore import QObject, QThread, Signal
 
-from . import scanner, group, pipeline
+from . import scanner, group, pipeline, rebuild
 from .ffmpeg import Tools, Profile
 from .model import MovieMatch, SeriesMatch
 from .tmdb import TMDB
@@ -113,3 +113,29 @@ def start(worker: QObject) -> QThread:
     thread.started.connect(worker.run)
     thread.start()
     return thread
+
+
+class RebuildWorker(QObject):
+    """Rebuild catalog.json from the files already on the stick."""
+    overall = Signal(int, int)
+    log = Signal(str)
+    finished = Signal(object)      # pipeline.Summary
+    failed = Signal(str)
+
+    def __init__(self, dest_root, tools: Tools, tmdb: TMDB):
+        super().__init__()
+        self.dest_root = dest_root
+        self.tools = tools
+        self.tmdb = tmdb
+        self.cancel = threading.Event()
+
+    def run(self):
+        rep = pipeline.Reporter(on_log=self.log.emit,
+                                on_overall=lambda d, t: self.overall.emit(d, t))
+        try:
+            self.finished.emit(rebuild.rebuild(self.dest_root, self.tools, self.tmdb,
+                                               reporter=rep, cancel=self.cancel))
+        except pipeline.Cancelled:
+            self.failed.emit("Operazione annullata.")
+        except Exception as e:  # pragma: no cover
+            self.failed.emit(str(e))

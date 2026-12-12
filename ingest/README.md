@@ -98,3 +98,12 @@ massima impostata. In entrambi i casi l'uscita è MP4 con `+faststart`.
 | `main.py` | entry point (GUI di default, `cli` per headless) |
 
 I moduli core non importano PySide6: sono usabili e testabili senza GUI.
+
+## Ricostruisci catalogo
+
+Il pulsante **Ricostruisci catalogo** (accanto a "Scrivi su chiavetta") rilegge
+`media/movies/<id>/*.mp4` e `media/series/<id>/sNNeMM.mp4` già presenti sulla chiavetta e
+aggiunge a `catalog.json` i file che non vi compaiono. Le voci già presenti non vengono toccate
+(e il vecchio file è salvato come `catalog.json.bak`). Con la chiave TMDB e cartelle con id TMDB
+reale scarica titoli, trame e locandine; altrimenti il titolo dei film è ricavato dal nome del
+file e le serie si chiamano "Serie <id>".

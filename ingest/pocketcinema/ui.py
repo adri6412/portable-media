@@ -200,11 +200,16 @@ class MainWindow(QMainWindow):
         browse.clicked.connect(self.on_pick_dest)
         self.btn_write = QPushButton("3 · Scrivi su chiavetta")
         self.btn_write.clicked.connect(self.on_write)
+        self.btn_rebuild = QPushButton("Ricostruisci catalogo")
+        self.btn_rebuild.setToolTip("Rilegge i file già presenti sulla chiavetta e aggiunge al "
+                                    "catalogo quelli mancanti (il catalogo esistente non viene toccato).")
+        self.btn_rebuild.clicked.connect(self.on_rebuild)
         self.btn_cancel = QPushButton("Annulla")
         self.btn_cancel.clicked.connect(self.on_cancel)
         self.btn_cancel.setEnabled(False)
         h.addWidget(self.ed_dest, 1)
         h.addWidget(browse)
+        h.addWidget(self.btn_rebuild)
         h.addWidget(self.btn_write)
         h.addWidget(self.btn_cancel)
         return g
@@ -289,7 +294,7 @@ class MainWindow(QMainWindow):
             self.ffview.appendPlainText(line)
 
     def _busy(self, busy: bool):
-        for b in (self.btn_scan, self.btn_resolve, self.btn_write):
+        for b in (self.btn_scan, self.btn_resolve, self.btn_write, self.btn_rebuild):
             b.setEnabled(not busy)
         self.btn_cancel.setEnabled(busy)
 
@@ -402,6 +407,29 @@ class MainWindow(QMainWindow):
         w.file_progress.connect(lambda f: self.filebar.setValue(int(f * 100)))
         w.log.connect(self.log)
         w.ff_output.connect(self.ff_line)
+        w.finished.connect(self._on_write_done)
+        w.failed.connect(self._on_worker_failed)
+        self._run(w)
+
+    # ----- rebuild catalog from files already on the stick
+    def on_rebuild(self):
+        if not self.tools.ok:
+            QMessageBox.critical(self, "ffmpeg",
+                                 "ffmpeg/ffprobe non trovati. Usa 'Trova ffmpeg…'.")
+            return
+        dest = self.ed_dest.text().strip()
+        if not dest or not os.path.isdir(os.path.join(dest, "media")):
+            QMessageBox.warning(self, "Destinazione",
+                                "Scegli la radice della chiavetta (deve contenere la cartella 'media').")
+            return
+        self._collect_settings()
+        self.log(f"Ricostruzione catalogo da {dest} …")
+        self._busy(True)
+        self.overall.setValue(0)
+        w = workers.RebuildWorker(dest, self.tools, self._tmdb())
+        self._ingest_worker = w
+        w.overall.connect(lambda d, t: (self.overall.setRange(0, max(t, 1)), self.overall.setValue(d)))
+        w.log.connect(self.log)
         w.finished.connect(self._on_write_done)
         w.failed.connect(self._on_worker_failed)
         self._run(w)
