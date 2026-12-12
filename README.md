@@ -26,6 +26,7 @@ Le due parti dialogano tramite il contratto [`docs/USB-LAYOUT.md`](docs/USB-LAYO
 
 - [docs/SETUP.md](docs/SETUP.md) — setup completo end-to-end
 - [docs/FLASH.md](docs/FLASH.md) — scrivere l'immagine sulla microSD
+- [docs/ANDROID.md](docs/ANDROID.md) — app Android che legge dalla chiavetta (APK)
 - [docs/USB-LAYOUT.md](docs/USB-LAYOUT.md) — contratto della chiavetta (`catalog.json`)
 - [ingest/README.md](ingest/README.md) — tool di ingestion Windows
 

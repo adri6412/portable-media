@@ -18,8 +18,10 @@ let SERIES = [];
 async function boot() {
   try {
     const status = await api("/api/status");
-    if (!status.has_media) return showNotice("💾", "Nessuna chiavetta",
-      "Inserisci la chiavetta USB con i tuoi film e serie, poi ricarica.");
+    if (!status.has_media && status.error) return showNotice("⚠️", "Problema con il catalogo", status.error, true);
+    if (!status.has_media) return showNotice("💾", "Nessuna chiavetta", NATIVE
+      ? "Collega la chiavetta USB (OTG), poi tocca il pulsante e selezionala."
+      : "Inserisci la chiavetta USB con i tuoi film e serie, poi ricarica.", true);
     if (status.error) return showNotice("⚠️", "Problema con il catalogo", status.error);
 
     [MOVIES, SERIES] = await Promise.all([api("/api/movies"), api("/api/series")]);
@@ -29,12 +31,22 @@ async function boot() {
   }
 }
 
-function showNotice(ico, title, msg) {
-  $("#main").replaceChildren(el("div", { className: "notice" },
+// Nell'app Android (APK) la WebView espone `PCNative` per scegliere la chiavetta.
+const NATIVE = typeof window.PCNative !== "undefined";
+const pickButton = () => {
+  const b = el("button", { className: "play-btn", textContent: "Seleziona chiavetta" });
+  b.onclick = () => window.PCNative.pickDrive();
+  return b;
+};
+
+function showNotice(ico, title, msg, offerPick = false) {
+  const box = el("div", { className: "notice" },
     el("div", { className: "ico", textContent: ico }),
     el("h2", { textContent: title }),
     el("p", { textContent: msg }),
-  ));
+  );
+  if (NATIVE && offerPick) box.append(pickButton());
+  $("#main").replaceChildren(box);
 }
 
 function render(filter = "") {
@@ -51,6 +63,12 @@ function render(filter = "") {
   }
   if (movies.length) main.append(section("Film", movies.map((m) => posterCard(m, "movie"))));
   if (series.length) main.append(section("Serie TV", series.map((s) => posterCard(s, "series"))));
+  if (NATIVE && !f) {
+    const change = el("p", { className: "center" }, el("a", { href: "#", textContent: "Cambia chiavetta" }));
+    change.firstChild.style.color = "var(--muted)";
+    change.firstChild.onclick = (e) => { e.preventDefault(); window.PCNative.pickDrive(); };
+    main.append(change);
+  }
 }
 
 function section(title, cards) {
