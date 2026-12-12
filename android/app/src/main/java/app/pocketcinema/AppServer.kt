@@ -1,9 +1,7 @@
 package app.pocketcinema
 
 import android.content.Context
-import android.net.Uri
 import android.os.ParcelFileDescriptor
-import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import org.json.JSONArray
 import org.json.JSONObject
@@ -14,9 +12,9 @@ import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 
 /**
- * Sostituisce `mediad`: la WebView carica https://pocketcinema.local/ e ogni richiesta
- * viene intercettata e servita da qui (stessi endpoint di mediad: /api, /stream, /m,
- * /static), leggendo i file direttamente dalla chiavetta. Nessuna rete, nessun socket.
+ * Sostituisce `mediad`: la WebView carica la UI dal mini server locale ([LocalServer]) che
+ * inoltra ogni richiesta qui (stessi endpoint di mediad: /api, /stream, /m,
+ * /static), leggendo i file direttamente dalla chiavetta (solo loopback, nessuna rete).
  */
 class AppServer(private val ctx: Context) {
     val drive = Drive(ctx)
@@ -25,33 +23,30 @@ class AppServer(private val ctx: Context) {
     @Volatile var noMedia = true
         private set
 
-    fun handle(req: WebResourceRequest): WebResourceResponse? {
-        val u = req.url
-        if (u.host != HOST) return null
-        return try {
-            route(req, u)
+    /** Serve `path` (senza query); `range` è l'header Range della richiesta, se presente. */
+    fun handlePath(path: String, range: String?): WebResourceResponse =
+        try {
+            route(path, range)
         } catch (e: Exception) {
             json(500, mapOf("error" to (e.message ?: "errore")))
         }
-    }
 
-    private fun route(req: WebResourceRequest, u: Uri): WebResourceResponse {
-        val path = u.path ?: "/"
+    private fun route(path: String, range: String?): WebResourceResponse {
         when {
             path.startsWith("/api/") -> return api(path)
             path.startsWith("/stream/movie/") -> {
                 val rel = path.removePrefix("/stream/movie/").toLongOrNull()?.let { drive.movieFile(it) }
-                return rel?.let { file(req, it) } ?: notFound()
+                return rel?.let { file(range, it) } ?: notFound()
             }
             path.startsWith("/stream/episode/") -> {
                 val rel = path.removePrefix("/stream/episode/").toLongOrNull()?.let { drive.episodeFile(it) }
-                return rel?.let { file(req, it) } ?: notFound()
+                return rel?.let { file(range, it) } ?: notFound()
             }
             path.startsWith("/m/") -> {
                 val rel = path.removePrefix("/m/")
                 if (rel.split('/').any { it == ".." }) return notFound()
                 if (!(rel == "art" || rel.startsWith("art/"))) return notFound(403, "Forbidden")
-                return file(req, rel, cache = true)
+                return file(range, rel, cache = true)
             }
             path.startsWith("/static/") -> return asset(path.removePrefix("/"))
             else -> return asset("app.html")
@@ -112,7 +107,7 @@ class AppServer(private val ctx: Context) {
 
     // ---------- file dalla chiavetta, con HTTP Range ----------
 
-    private fun file(req: WebResourceRequest, rel: String, cache: Boolean = false): WebResourceResponse {
+    private fun file(range: String?, rel: String, cache: Boolean = false): WebResourceResponse {
         val pfd = drive.openFd(rel) ?: return notFound()
         var size = pfd.statSize
         if (size < 0) size = try { FileInputStream(pfd.fileDescriptor).channel.size() } catch (_: Exception) { -1 }
@@ -121,7 +116,6 @@ class AppServer(private val ctx: Context) {
         var start = 0L
         var end = size - 1
         var partial = false
-        val range = req.requestHeaders.entries.firstOrNull { it.key.equals("Range", true) }?.value
         if (range != null && range.startsWith("bytes=")) {
             val spec = range.removePrefix("bytes=").substringBefore(',').trim()
             val a = spec.substringBefore('-').trim()
@@ -207,8 +201,6 @@ class AppServer(private val ctx: Context) {
     }
 
     companion object {
-        const val HOST = "pocketcinema.local"
-        const val BASE = "https://$HOST/"
         const val SITE_NAME = "PocketCinema"
     }
 }
